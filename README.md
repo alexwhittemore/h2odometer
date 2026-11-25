@@ -16,7 +16,7 @@ A battery-powered reader for mechanical water meters, similar in idea to a Flume
   - Its web page takes mechanical meter readings, which keep the total and the volume calibration up to date, and controls magnetic calibration and the sensor's development mode.
 - **Link:** ESPHome `packet_transport` over LoRa at SF7, 125 kHz bandwidth, encrypted with a shared key. Both radios are set to 915 MHz; change the frequency to suit your region.
 - **Development mode:** turned on from the base. The sensor stays awake, shows diagnostics on its OLED and joins Wi-Fi for wireless firmware updates.
-  - If it can't join the configured network, after about 60 seconds it opens a hotspot called `WaterSensor`, password `devpass1`. Its web page is at http://192.168.4.1, user `admin` with the same password.
+  - If it can't join the configured network within about 10 seconds, it opens a hotspot called `WaterSensor`, password `devpass1`. Its web page is at http://192.168.4.1, user `admin` with the same password.
   - Use this only on a trusted network: the web page and the base's page are not encrypted.
 
 ## Getting started

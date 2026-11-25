@@ -37,7 +37,7 @@ Home Assistant can discover **Water Meter Base** through the ESPHome integration
    ```
 
    The script builds in a temporary path without spaces and writes `esphome/firmware-sensor.ota.bin`; omit the IP to build without uploading. The OTA password, Wi-Fi credentials, and LoRa encryption key are in the local, gitignored `esphome/secrets.yaml`. Native ESPHome OTA was tested on this hardware. Keep the base development switch on while the sensor reboots; it re-enables Wi-Fi after receiving the request again.
-3. If the configured network cannot be joined, after about 60 seconds the sensor offers `WaterSensor` with password `devpass1`, and its captive portal can be used to select a network. Its sensor-side web page uses username `admin` and the same password. The web firmware upload path and fallback portal have not been verified end to end. HTTP basic authentication is not encrypted; use only on a trusted network.
+3. If the configured network cannot be joined within about 10 seconds, the sensor offers `WaterSensor` with password `devpass1`, and its captive portal can be used to select a network. Its sensor-side web page uses username `admin` and the same password. The web firmware upload path and fallback portal have not been verified end to end. HTTP basic authentication is not encrypted; use only on a trusted network.
 4. Turn development mode off when finished. It otherwise times out after 30 minutes, requiring the base switch to be turned off and on again to re-enable it. Active OTA progress extends the timeout. A base restart turns the request off.
 
 USB ports observed during testing were `/dev/cu.usbserial-1` for the sensor and `/dev/cu.usbserial-0001` for the base; verify board identity because port names can change.

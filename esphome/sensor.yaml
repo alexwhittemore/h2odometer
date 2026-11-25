@@ -198,7 +198,9 @@ wifi:
   ap:
     ssid: "WaterSensor"
     password: "devpass1"
-    ap_timeout: 60s
+    # Try the configured network briefly, then open the hotspot: at the meter
+    # the home network is usually out of range.
+    ap_timeout: 10s
 captive_portal:
 web_server:
   port: 80
