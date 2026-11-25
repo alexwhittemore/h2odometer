@@ -44,11 +44,6 @@ esphome:
             meter.cal.radius[0] = id(cal_r0); meter.cal.radius[1] = id(cal_r1); meter.cal.radius[2] = id(cal_r2);
             meter.cal.axis_a = id(cal_a); meter.cal.axis_b = id(cal_b); meter.cal.valid = id(cal_valid);
             meter.signed_cycles = id(saved_cycles);
-            water.cubic_feet_per_cycle = id(saved_ft3_factor);
-            water.water_cubic_feet = id(saved_ft3_total);
-            water.high_water_cycle = id(saved_ft3_high);
-            water.direction = id(saved_ft3_direction);
-            water.valid = id(saved_ft3_valid);
             esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);
             bool resume = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER &&
                           retained_meter.signature == ULP_METER_SIGNATURE;
@@ -60,7 +55,7 @@ esphome:
               int checkpoint_status = ulp_checkpoint_load();
               if (checkpoint_status > 0) ESP_LOGI("lp", "Restored atomic checkpoint");
               if (checkpoint_status < 0) {
-                meter.cal.valid = false; water.valid = false;
+                meter.cal.valid = false; water = WaterCalibration{};
                 ESP_LOGE("lp", "Checkpoint unavailable or corrupt; recalibration required");
               }
               retained_meter.last_checkpoint_attempts = 0;
@@ -127,6 +122,11 @@ globals:
   - id: ulp_last_success_time
     type: uint32_t
     initial_value: "0"
+  # When the last meter-reading acknowledgement was published; sleep waits
+  # briefly so it is transmitted first.
+  - id: reading_ack_ms
+    type: uint32_t
+    initial_value: "0"
   - id: cal_c0
     type: float
     restore_value: true
@@ -163,33 +163,6 @@ globals:
     type: bool
     restore_value: true
     initial_value: "0"
-  - id: saved_ft3_factor
-    type: double
-    restore_value: true
-    initial_value: "0"
-  - id: saved_ft3_total
-    type: double
-    restore_value: true
-    initial_value: "0"
-  - id: saved_ft3_high
-    type: double
-    restore_value: true
-    initial_value: "0"
-  - id: saved_ft3_direction
-    type: int
-    restore_value: true
-    initial_value: "0"
-  - id: saved_ft3_valid
-    type: bool
-    restore_value: true
-    initial_value: "0"
-  - id: volume_started_ms
-    type: uint32_t
-    initial_value: "0"
-  - id: volume_inhibited
-    type: bool
-    restore_value: true
-    initial_value: "false"
   - id: calibration_inhibited
     type: bool
     restore_value: true
@@ -306,10 +279,6 @@ packet_transport:
     - name: water-meter-base
       encryption: !secret lora_key
   sensors:
-    - tx_x
-    - tx_y
-    - tx_z
-    - tx_norm
     - battery_volts
     - tx_cycles
     - tx_cal_status
@@ -318,12 +287,8 @@ packet_transport:
     - tx_development_status
     - tx_water_total
     - tx_volume_status
-    - tx_reading_whole_echo
-    - tx_reading_hundredths_echo
+    - tx_reading_ack
     - tx_volume_factor
-    - tx_capture_whole
-    - tx_capture_hundredths
-    - tx_capture_cycle
     - tx_ulp_health
     - tx_ulp_rejected
     - tx_ulp_read_errors
@@ -335,14 +300,6 @@ packet_transport:
     # carrying the heartbeat, so its reply must follow the sensor's final packet.
     - tx_heartbeat
 binary_sensor:
-  - platform: packet_transport
-    provider: water-meter-base
-    remote_id: requested_volume_capture
-    id: volume_request
-    internal: true
-    # Each wake starts with no state, so the first value heard from the base is
-    # the "initial" state; without this, on_state would ignore an ON request.
-    trigger_on_initial_state: true
   - platform: packet_transport
     provider: water-meter-base
     remote_id: requested_development
@@ -397,15 +354,11 @@ binary_sensor:
             } else if (!x && meter.collecting) {
               bool ok = meter.finish_calibration();
               if (ok) {
-                // A different magnetic reference can change the cycle coordinate.
-                // Never apply the old volume factor to the new reference.
-                water.valid = false;
-                water.capturing = false;
-                id(saved_ft3_valid) = false;
-                volume_status_rtc = 0;
+                // A different magnetic reference changes the cycle coordinate:
+                // the total waits for the next meter reading (water_calibration.h).
+                water.reference_changed();
                 id(tx_water_total).publish_state(NAN);
-                id(tx_volume_factor).publish_state(NAN);
-                id(tx_volume_status).publish_state(0);
+                id(tx_volume_status).publish_state(water.status);
                 id(cal_c0)=meter.cal.center[0]; id(cal_c1)=meter.cal.center[1]; id(cal_c2)=meter.cal.center[2];
                 id(cal_r0)=meter.cal.radius[0]; id(cal_r1)=meter.cal.radius[1]; id(cal_r2)=meter.cal.radius[2];
                 id(cal_a)=meter.cal.axis_a; id(cal_b)=meter.cal.axis_b; id(cal_valid)=true;
@@ -417,22 +370,29 @@ binary_sensor:
               id(tx_cal_status).publish_state(calibration_status_rtc);
             }
 sensor:
+  # Meter reading request from the base, sent until acknowledged: an id
+  # (NaN when none is pending), the reading, and kind 1 = apply, 2 = apply as
+  # a new calibration baseline. Processed by the meter-reading interval.
   - platform: packet_transport
     provider: water-meter-base
-    remote_id: requested_ft3_whole
-    id: remote_ft3_whole
+    remote_id: requested_reading_id
+    id: remote_reading_id
     internal: true
-    on_value:
-      then:
-        - lambda: id(tx_reading_whole_echo).publish_state(x);
   - platform: packet_transport
     provider: water-meter-base
-    remote_id: requested_ft3_hundredths
-    id: remote_ft3_hundredths
+    remote_id: requested_reading_whole
+    id: remote_reading_whole
     internal: true
-    on_value:
-      then:
-        - lambda: id(tx_reading_hundredths_echo).publish_state(x);
+  - platform: packet_transport
+    provider: water-meter-base
+    remote_id: requested_reading_thousandths
+    id: remote_reading_thousandths
+    internal: true
+  - platform: packet_transport
+    provider: water-meter-base
+    remote_id: requested_reading_kind
+    id: remote_reading_kind
+    internal: true
   - platform: template
     id: mag_x
     internal: true
@@ -445,23 +405,6 @@ sensor:
     id: mag_z
     internal: true
     update_interval: never
-  - platform: template
-    id: tx_x
-    update_interval: never
-    lambda: return id(mag_x).state * 1000.0f;
-  - platform: template
-    id: tx_y
-    update_interval: never
-    lambda: return id(mag_y).state * 1000.0f;
-  - platform: template
-    id: tx_z
-    update_interval: never
-    lambda: return id(mag_z).state * 1000.0f;
-  - platform: template
-    id: tx_norm
-    update_interval: never
-    lambda: |-
-      return sqrtf(id(mag_x).state * id(mag_x).state + id(mag_y).state * id(mag_y).state + id(mag_z).state * id(mag_z).state) * 1000.0f;
   - platform: template
     id: tx_cycles
     update_interval: never
@@ -502,36 +445,20 @@ sensor:
     id: tx_volume_factor
     update_interval: never
     lambda: |-
-      return water.valid ? float(water.cubic_feet_per_cycle) : NAN;
+      return float(water.cubic_feet_per_cycle);
   - platform: template
     id: tx_volume_status
     update_interval: never
-    # The live status is lost on a restart; a stored calibration then reads 2.
-    lambda: |-
-      return volume_status_rtc == 0 && water.valid ? 2 : volume_status_rtc;
+    # Result of the last meter reading (WaterCalibration::Status); stored with
+    # the calibration, so it survives restarts.
+    lambda: return water.status;
+  # Id of the last meter-reading request processed, so the base can stop
+  # resending it.
   - platform: template
-    id: tx_reading_whole_echo
-    update_interval: never
-    lambda: return id(remote_ft3_whole).state;
-  - platform: template
-    id: tx_reading_hundredths_echo
-    update_interval: never
-    lambda: return id(remote_ft3_hundredths).state;
-  - platform: template
-    id: tx_capture_whole
+    id: tx_reading_ack
     update_interval: never
     lambda: |-
-      return water.capturing ? float(floor(water.start_reading)) : NAN;
-  - platform: template
-    id: tx_capture_hundredths
-    update_interval: never
-    lambda: |-
-      return water.capturing ? float(lround((water.start_reading - floor(water.start_reading)) * 100.0)) : NAN;
-  - platform: template
-    id: tx_capture_cycle
-    update_interval: never
-    lambda: |-
-      return water.capturing ? float(water.start_cycle) : NAN;
+      return water.last_request ? float(water.last_request) : NAN;
   # Published by send_report; see firmware_version.h for the encoding.
   - platform: template
     id: tx_fw_version
@@ -594,7 +521,7 @@ interval:
   - interval: 100ms
     then:
       - lambda: |-
-          const bool want = id(development_active) || meter.collecting || water.capturing;
+          const bool want = id(development_active) || meter.collecting;
           if (want && !id(oled_display).is_on()) id(oled_display).turn_on();
           else if (!want && id(oled_display).is_on()) id(oled_display).turn_off();
           id(screen_tick)++;
@@ -610,10 +537,9 @@ interval:
           if (read_ulp_counter(ulp_meter_state(), s)) {
             ulp_rate_update(s);
             // Explains why the sensor is staying awake, if it is.
-            ESP_LOGD("lp", "awake: collecting=%d capturing=%d dev=%d cal_req=%d vol_req=%d dev_req=%d cal_valid=%d",
-                     meter.collecting, water.capturing, id(development_active),
+            ESP_LOGD("lp", "awake: collecting=%d dev=%d cal_req=%d dev_req=%d cal_valid=%d",
+                     meter.collecting, id(development_active),
                      id(calibration_request).has_state() ? int(id(calibration_request).state) : -1,
-                     id(volume_request).has_state() ? int(id(volume_request).state) : -1,
                      id(development_request).has_state() ? int(id(development_request).state) : -1,
                      meter.cal.valid);
             ESP_LOGI("lp", "raw=%ld,%ld,%ld uT mirror=%lu cal_n=%u plot_n=%u ready=%d",
@@ -653,19 +579,20 @@ interval:
               return id(report_sent_ms) && uint32_t(millis() - id(report_sent_ms)) > 2000 &&
                      id(ulp_ready) && id(ulp_last_success_time) &&
                      uint32_t(millis() - id(ulp_last_success_time)) < 3000 && meter.cal.valid && !meter.collecting &&
-                     !water.capturing && !id(development_active) &&
+                     !id(development_active) &&
+                     // A meter reading has arrived but is not applied yet.
+                     !(std::isfinite(id(remote_reading_id).state) && id(remote_reading_id).state >= 1 &&
+                       uint32_t(id(remote_reading_id).state) != water.last_request) &&
+                     (!id(reading_ack_ms) || uint32_t(millis() - id(reading_ack_ms)) > 1000) &&
                      !(id(calibration_request).has_state() && id(calibration_request).state && !id(calibration_inhibited)) &&
-                     !(id(volume_request).has_state() && id(volume_request).state && !id(volume_inhibited)) &&
                      !(id(development_request).has_state() && id(development_request).state && !id(development_inhibited));
           then:
             - lambda: |-
-                ESP_LOGD("lp", "sleeping: dev_req=%d dev_inh=%d cal_req=%d cal_inh=%d vol_req=%d vol_inh=%d",
+                ESP_LOGD("lp", "sleeping: dev_req=%d dev_inh=%d cal_req=%d cal_inh=%d",
                          id(development_request).has_state() ? int(id(development_request).state) : -1,
                          id(development_inhibited),
                          id(calibration_request).has_state() ? int(id(calibration_request).state) : -1,
-                         id(calibration_inhibited),
-                         id(volume_request).has_state() ? int(id(volume_request).state) : -1,
-                         id(volume_inhibited));
+                         id(calibration_inhibited));
                 UlpCounterSnapshot sample{};
                 id(sleep_synced) = ulp_sync_meter(sample);
                 if (id(sleep_synced)) {
@@ -691,50 +618,42 @@ interval:
                   - deep_sleep.enter:
                       id: low_power_sleep
                       sleep_duration: !lambda return ulp_next_sleep_ms();
+  # Meter readings from the base: apply each new request once, then
+  # acknowledge it so the base stops resending (see water_calibration.h).
   - interval: 1s
     then:
       - lambda: |-
-          if (!id(volume_request).has_state()) return;
-          bool requested = id(volume_request).state;
-          if (!requested) id(volume_inhibited) = false;
-          const float whole = id(remote_ft3_whole).state;
-          const float hundredths = id(remote_ft3_hundredths).state;
-          const bool reading_valid = std::isfinite(whole) && std::isfinite(hundredths) &&
-              whole >= 0 && whole <= 10000000 && whole == floorf(whole) &&
-              hundredths >= 0 && hundredths <= 99 && hundredths == floorf(hundredths);
-          const double reading = double(whole) + double(hundredths) / 100.0;
-          if (!requested && !water.capturing) volume_armed = true;
-          if (requested && !id(volume_inhibited) && volume_armed && !water.capturing) {
-            volume_armed = false;
-            if (!meter.cal.valid || !reading_valid ||
-                !water.begin(reading, meter.signed_cycles)) {
-              volume_status_rtc = -1;
-            } else {
-              id(volume_started_ms) = millis();
-              volume_status_rtc = 1;
-              id(tx_capture_whole).publish_state(floor(water.start_reading));
-              id(tx_capture_hundredths).publish_state(lround((water.start_reading - floor(water.start_reading)) * 100.0));
-              id(tx_capture_cycle).publish_state(water.start_cycle);
-            }
-            id(tx_volume_status).publish_state(volume_status_rtc);
-          } else if (!requested && water.capturing) {
-            if (reading_valid && water.finish(reading, meter.signed_cycles)) {
-              if (!ulp_set_direction(water.direction)) { id(ulp_ready) = false; ESP_LOGE("lp", "ULP direction update failed"); }
-              if (!ulp_checkpoint_write()) ESP_LOGE("lp", "Volume checkpoint failed");
-              volume_status_rtc = 2;
-              id(saved_ft3_factor) = water.cubic_feet_per_cycle;
-              id(saved_ft3_total) = water.water_cubic_feet;
-              id(saved_ft3_high) = water.high_water_cycle;
-              id(saved_ft3_direction) = water.direction;
-              id(saved_ft3_valid) = water.valid;
-              id(tx_water_total).publish_state(water.water_cubic_feet);
-              id(tx_volume_factor).publish_state(water.cubic_feet_per_cycle);
-            } else {
-              water.capturing = false;
-              volume_status_rtc = -2;
-            }
-            id(tx_volume_status).publish_state(volume_status_rtc);
+          const float rid = id(remote_reading_id).state;
+          if (!std::isfinite(rid) || rid < 1) return;
+          const uint32_t request = uint32_t(rid);
+          if (request != water.last_request) {
+            const float whole = id(remote_reading_whole).state;
+            const float thousandths = id(remote_reading_thousandths).state;
+            const float kind = id(remote_reading_kind).state;
+            if (!std::isfinite(whole) || !std::isfinite(thousandths) || !std::isfinite(kind)) return;
+            UlpCounterSnapshot sample{};
+            if (!id(ulp_ready) || !ulp_sync_meter(sample)) return;  // retry next second
+            const bool reading_valid = whole >= 0 && whole <= 10000000 && whole == floorf(whole) &&
+                thousandths >= 0 && thousandths <= 999 && thousandths == floorf(thousandths);
+            const double reading = double(whole) + double(thousandths) / 1000.0;
+            const bool flowing = water_flowing(meter.signed_cycles);
+            if (!meter.cal.valid || !reading_valid) water.status = WaterCalibration::INVALID;
+            else water.apply_reading(reading, meter.signed_cycles, kind == 2, flowing);
+            water.last_request = request;
+            // Restart the ULP's forward high-water mark at the current position.
+            if (!ulp_set_direction(water.direction)) ESP_LOGE("lp", "ULP direction update failed");
+            if (!ulp_checkpoint_write()) ESP_LOGE("lp", "Meter reading checkpoint failed");
+            ulp_save_retained_meter();
+            ESP_LOGI("water", "reading %.3f (request %u, kind %.0f, flowing %d): status %d, total %.3f, %.7f ft3/cycle%s",
+                     reading, unsigned(request), kind, flowing, int(water.status), water.water_cubic_feet,
+                     water.cubic_feet_per_cycle, water.factor_measured ? "" : " (default)");
+            id(tx_volume_status).publish_state(water.status);
+            id(tx_water_total).update();
+            id(tx_volume_factor).update();
           }
+          // Acknowledge (again, if the base missed it) so it stops resending.
+          id(tx_reading_ack).publish_state(float(request));
+          id(reading_ack_ms) = millis();
   - interval: 2s
     then:
       - if:
@@ -752,13 +671,6 @@ interval:
     then:
       - lambda: |-
           id(saved_cycles) = meter.signed_cycles;
-          if (water.valid) {
-            id(saved_ft3_factor) = water.cubic_feet_per_cycle;
-            id(saved_ft3_total) = water.water_cubic_feet;
-            id(saved_ft3_high) = water.high_water_cycle;
-            id(saved_ft3_direction) = water.direction;
-            id(saved_ft3_valid) = true;
-          }
   - interval: 5s
     then:
       - if:
@@ -777,12 +689,6 @@ interval:
             calibration_status_rtc = -2;
             id(tx_cal_status).publish_state(-2);
           }
-          if (water.capturing && uint32_t(millis() - id(volume_started_ms)) >= 1800000) {
-            water.capturing = false;
-            id(volume_inhibited) = true;
-            volume_status_rtc = -3;
-            id(tx_volume_status).publish_state(-3);
-          }
 script:
   # Runs once per wake: publish every reported value so packet_transport sends
   # them on its next loop, then keep the radio listening for the base's reply
@@ -798,6 +704,7 @@ script:
             id(mag_x).publish_state(float(int32_t(sample.raw[0]) - 131072) / 163840.0f);
             id(mag_y).publish_state(float(int32_t(sample.raw[1]) - 131072) / 163840.0f);
             id(mag_z).publish_state(float(int32_t(sample.raw[2]) - 131072) / 163840.0f);
+            note_report_cycles(meter.signed_cycles);
           }
       # The divider is switched off in deep sleep and on at boot; give it time
       # to settle (it is on from the very start of boot, so this rarely waits).
@@ -826,22 +733,14 @@ script:
             version_report_countdown = 30;
           }
           --version_report_countdown;
-      - component.update: tx_x
-      - component.update: tx_y
-      - component.update: tx_z
-      - component.update: tx_norm
       - component.update: tx_cycles
       - component.update: tx_cal_status
       - component.update: tx_samples
       - component.update: tx_development_status
       - component.update: tx_water_total
       - component.update: tx_volume_status
-      - component.update: tx_reading_whole_echo
-      - component.update: tx_reading_hundredths_echo
+      - component.update: tx_reading_ack
       - component.update: tx_volume_factor
-      - component.update: tx_capture_whole
-      - component.update: tx_capture_hundredths
-      - component.update: tx_capture_cycle
       - component.update: tx_ulp_health
       - component.update: tx_ulp_rejected
       - component.update: tx_ulp_read_errors

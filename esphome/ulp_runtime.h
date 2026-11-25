@@ -25,26 +25,33 @@ struct UlpRetainedMeter {
   uint64_t last_report_rtc_us, expected_wake_rtc_us;
   uint32_t report_latency_us;
   MeterCalibration calibration;
-  double origin, water_total, water_factor, water_high;
-  int direction;
-  bool water_valid;
+  double origin;
+  WaterCalibration water;
 };
 RTC_DATA_ATTR UlpRetainedMeter retained_meter;
-// Volume capture starts only after the request has been seen OFF since the last
-// capture or power-on, so a reset mid-capture cannot silently start a new one
-// with a stale reading. Kept in RTC memory so it survives each deep sleep.
-RTC_DATA_ATTR bool volume_armed = false;
+// Cycle position at the last two reports (~10 s apart), to tell whether water
+// is flowing when a meter reading arrives. NaN after a restart.
+RTC_DATA_ATTR double report_cycles_last = NAN, report_cycles_previous = NAN;
+// More than this many cycles between reports counts as flowing (~0.07 gpm).
+static constexpr double FLOWING_CYCLES = 0.5;
+inline void note_report_cycles(double cycles) {
+  report_cycles_previous = report_cycles_last;
+  report_cycles_last = cycles;
+}
+inline bool water_flowing(double cycles) {
+  return std::isfinite(report_cycles_previous) && std::fabs(cycles - report_cycles_previous) > FLOWING_CYCLES;
+}
 // Battery samples survive deep sleep; reset on cold boot (see sensor.yaml).
 RTC_DATA_ATTR BatteryFilter battery_filter;
 // Reports until the firmware version is sent again; 0 after a restart.
 RTC_DATA_ATTR uint8_t version_report_countdown = 0;
 // Milliseconds after boot before the battery divider is read.
 static constexpr uint32_t BATTERY_SETTLE_MS = 100;
-// Last calibration results, reported to the base on every wake until replaced.
-RTC_DATA_ATTR int volume_status_rtc = 0;
+// Last magnetic calibration result, reported to the base on every wake until
+// replaced. (The meter reading status is stored with the volume calibration.)
 RTC_DATA_ATTR int calibration_status_rtc = 0;
 // Bumped whenever UlpRetainedMeter's layout changes so stale RTC data is ignored.
-static constexpr uint32_t ULP_METER_SIGNATURE = 0x6729ad87U;
+static constexpr uint32_t ULP_METER_SIGNATURE = 0x6729ad88U;
 
 // Sampling is ~100 Hz: the ULP timer (sensor.yaml wakeup_period) counts only
 // while the ULP is halted, so the spacing is that period plus the program's
@@ -142,38 +149,35 @@ inline bool ulp_set_direction(int direction) {
 inline bool ulp_sync_meter(UlpCounterSnapshot &sample) {
   if (!read_ulp_counter(ulp_meter_state(), sample)) return false;
   meter.signed_cycles = retained_meter.origin + double(sample.turns_q16) / 65536.0;
-  if (water.valid && (water.direction == 1 || water.direction == -1)) {
+  if (water.direction == 1 || water.direction == -1) {
     const double max_cycle = retained_meter.origin +
         double(sample.forward_high_q16) * water.direction / 65536.0;
     water.observe(max_cycle);
+  } else if (water.observe(meter.signed_cycles)) {
+    // Forward direction just found: start the ULP's forward high-water mark.
+    if (!ulp_set_direction(water.direction)) ESP_LOGE("lp", "ULP direction update failed");
   }
   return true;
 }
 
 inline void ulp_save_retained_meter() {
   retained_meter.calibration = meter.cal;
-  retained_meter.water_total = water.water_cubic_feet;
-  retained_meter.water_factor = water.cubic_feet_per_cycle;
-  retained_meter.water_high = water.high_water_cycle;
-  retained_meter.direction = water.direction;
-  retained_meter.water_valid = water.valid;
+  retained_meter.water = water;
   retained_meter.signature = ULP_METER_SIGNATURE;
 }
 
 inline void ulp_restore_retained_meter() {
   meter.cal = retained_meter.calibration;
-  water.water_cubic_feet = retained_meter.water_total;
-  water.cubic_feet_per_cycle = retained_meter.water_factor;
-  water.high_water_cycle = retained_meter.water_high;
-  water.direction = retained_meter.direction;
-  water.valid = retained_meter.water_valid;
+  water = retained_meter.water;
 }
 
 // A single NVS blob keeps the calibration, count and water high-water mark
 // from different flash generations from being combined after power loss.
 #include "nvs.h"
 #include <cstddef>
-struct UlpCheckpoint {
+#include <cstring>
+// Version 1 (firmware 0.1.x) is still read and migrated.
+struct UlpCheckpointV1 {
   uint32_t version;
   MeterCalibration calibration;
   double cycles, water_total, water_factor, water_high;
@@ -181,17 +185,24 @@ struct UlpCheckpoint {
   uint32_t water_valid;
   uint32_t checksum;
 };
-inline uint32_t ulp_checkpoint_hash(const UlpCheckpoint &v) {
+struct UlpCheckpoint {
+  uint32_t version;
+  MeterCalibration calibration;
+  double cycles;
+  WaterCalibration water;
+  uint32_t checksum;
+};
+template <typename T> inline uint32_t ulp_checkpoint_hash(const T &v) {
   auto *p = reinterpret_cast<const uint8_t *>(&v);
   uint32_t h = 2166136261u;
-  for (size_t i = 0; i < offsetof(UlpCheckpoint, checksum); ++i) h = (h ^ p[i]) * 16777619u;
+  for (size_t i = 0; i < offsetof(T, checksum); ++i) h = (h ^ p[i]) * 16777619u;
   return h;
 }
 inline bool ulp_checkpoint_write() {
-  UlpCheckpoint v{};
-  v.version = 1; v.calibration = meter.cal; v.cycles = meter.signed_cycles;
-  v.water_total = water.water_cubic_feet; v.water_factor = water.cubic_feet_per_cycle;
-  v.water_high = water.high_water_cycle; v.direction = water.direction; v.water_valid = water.valid;
+  UlpCheckpoint v;
+  std::memset(&v, 0, sizeof v);  // deterministic padding for the checksum
+  v.version = 2; v.calibration = meter.cal; v.cycles = meter.signed_cycles;
+  v.water = water;
   v.checksum = ulp_checkpoint_hash(v);
   nvs_handle_t handle;
   if (nvs_open("water_lp", NVS_READWRITE, &handle) != ESP_OK) return false;
@@ -207,15 +218,35 @@ inline int ulp_checkpoint_load() {
   esp_err_t open_result = nvs_open("water_lp", NVS_READONLY, &handle);
   if (open_result == ESP_ERR_NVS_NOT_FOUND) return 0;
   if (open_result != ESP_OK) return -1;
-  UlpCheckpoint v{}; size_t len = sizeof(v);
-  esp_err_t e = nvs_get_blob(handle, "checkpoint", &v, &len);
+  alignas(8) uint8_t blob[sizeof(UlpCheckpoint) > sizeof(UlpCheckpointV1) ? sizeof(UlpCheckpoint) : sizeof(UlpCheckpointV1)] = {};
+  size_t len = sizeof blob;
+  esp_err_t e = nvs_get_blob(handle, "checkpoint", blob, &len);
   nvs_close(handle);
   if (e == ESP_ERR_NVS_NOT_FOUND) return 0;
-  if (e != ESP_OK || len != sizeof(v) || v.version != 1 || v.checksum != ulp_checkpoint_hash(v)) return -1;
-  if (!std::isfinite(v.cycles) || !std::isfinite(v.water_total) || !std::isfinite(v.water_factor) ||
-      !std::isfinite(v.water_high) || (v.water_valid && (v.direction != 1 && v.direction != -1))) return -1;
-  meter.cal = v.calibration; meter.signed_cycles = v.cycles;
-  water.water_cubic_feet = v.water_total; water.cubic_feet_per_cycle = v.water_factor;
-  water.high_water_cycle = v.water_high; water.direction = v.direction; water.valid = v.water_valid != 0;
-  return 1;
+  if (e != ESP_OK) return -1;
+  uint32_t version = 0;
+  if (len >= sizeof version) std::memcpy(&version, blob, sizeof version);
+  if (len == sizeof(UlpCheckpoint) && version == 2) {
+    UlpCheckpoint v;
+    std::memcpy(&v, blob, sizeof v);
+    const WaterCalibration &w = v.water;
+    if (v.checksum != ulp_checkpoint_hash(v) || !std::isfinite(v.cycles) ||
+        !(w.cubic_feet_per_cycle > 0) || !std::isfinite(w.water_cubic_feet) ||
+        !std::isfinite(w.high_water_cycle) || (w.direction < -1 || w.direction > 1)) return -1;
+    meter.cal = v.calibration; meter.signed_cycles = v.cycles;
+    water = w;
+    return 1;
+  }
+  if (len == sizeof(UlpCheckpointV1) && version == 1) {
+    UlpCheckpointV1 v;
+    std::memcpy(&v, blob, sizeof v);
+    if (v.checksum != ulp_checkpoint_hash(v) || !std::isfinite(v.cycles) || !std::isfinite(v.water_total) ||
+        !std::isfinite(v.water_factor) || !std::isfinite(v.water_high) ||
+        (v.water_valid && (v.direction != 1 && v.direction != -1))) return -1;
+    meter.cal = v.calibration; meter.signed_cycles = v.cycles;
+    water.migrate(v.water_factor, v.water_total, v.water_high, v.direction, v.water_valid != 0);
+    ESP_LOGI("lp", "Migrated version 1 checkpoint");
+    return 1;
+  }
+  return -1;
 }

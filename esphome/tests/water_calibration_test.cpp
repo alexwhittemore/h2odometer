@@ -1,30 +1,87 @@
 #include "../water_calibration.h"
 #include <cassert>
 #include <cmath>
+#include <type_traits>
+
+static bool near(double a, double b, double eps = 1e-9) { return std::fabs(a - b) < eps; }
+
 int main() {
-  WaterCalibration w;
-  assert(!w.begin(-1, 0));
-  assert(w.begin(100.0, 10.0));
-  assert(!w.finish(105.23, 10.5));
-  assert(w.finish(105.23, 137.6));
-  assert(std::fabs(w.cubic_feet_per_cycle - 5.23/127.6) < 1e-12);
-  assert(w.direction == 1 && w.water_cubic_feet == 105.23);
-  w.observe(138.6);
-  const double before_reverse = w.water_cubic_feet;
-  w.observe(138.0); w.observe(138.6);
-  assert(w.water_cubic_feet == before_reverse);
-  w.observe(139.6);
-  assert(std::fabs(w.water_cubic_feet - (105.23 + 2*5.23/127.6)) < 1e-10);
-  assert(w.begin(w.water_cubic_feet, 139.6));
-  assert(w.finish(w.water_cubic_feet+2, 89.6));
-  assert(w.direction == -1);
-  double aligned = w.water_cubic_feet;
-  w.observe(88.6); assert(std::fabs(w.water_cubic_feet-aligned-0.04)<1e-10);
-  WaterCalibration large;
-  const double start = 318977.0 + 6.0 / 100.0;
-  const double end = 318977.0 + 16.0 / 100.0;
-  assert(large.begin(start, 0.0));
-  assert(large.finish(end, 10.0));
-  assert(std::fabs(large.cubic_feet_per_cycle - 0.01) < 1e-10);
-  assert(std::fabs(large.water_cubic_feet - 318977.16) < 1e-9);
+  static_assert(std::is_trivially_copyable<WaterCalibration>::value, "stored in RTC memory and NVS");
+  using W = WaterCalibration;
+  const double seed = W::DEFAULT_CUBIC_FEET_PER_CYCLE;
+  assert(near(seed, 0.0029773, 1e-6));
+
+  // New install: the first reading sets the total and baseline, using the
+  // seed factor; direction is found once the disc has moved far enough.
+  W w;
+  assert(w.apply_reading(NAN, 0, false, false) == W::INVALID && !w.valid);
+  assert(w.apply_reading(1000.0, 5.0, false, false) == W::BASELINE);
+  assert(w.valid && w.baseline_valid && w.water_cubic_feet == 1000.0 && w.direction == 0);
+  assert(!w.observe(-10.0) && w.water_cubic_feet == 1000.0);  // under 20 cycles: unknown
+  assert(w.observe(-20.0) && w.direction == -1);
+  assert(near(w.water_cubic_feet, 1000.0 + 25.0 * seed));
+  w.observe(-120.0);
+  assert(near(w.water_cubic_feet, 1000.0 + 125.0 * seed));
+  w.observe(-110.0);  // backwards motion does not reduce the total
+  assert(near(w.water_cubic_feet, 1000.0 + 125.0 * seed));
+
+  // Under 1 ft3 since the baseline: total aligned, factor unchanged.
+  assert(w.apply_reading(1000.4, -130.0, false, false) == W::ALIGNED);
+  assert(w.water_cubic_feet == 1000.4 && w.cubic_feet_per_cycle == seed && w.baseline_reading == 1000.0);
+
+  // Second reading after enough water: factor recalculated from the baseline.
+  // An unmeasured (seed) factor is not used for the plausibility check.
+  assert(w.apply_reading(1001.5, -495.0, false, false) == W::CALIBRATED);
+  assert(near(w.cubic_feet_per_cycle, 1.5 / 500.0) && w.factor_measured && w.direction == -1);
+  assert(w.water_cubic_feet == 1001.5);
+  w.observe(-595.0);
+  assert(near(w.water_cubic_feet, 1001.5 + 100.0 * 0.003));
+
+  // A later reading uses the whole baseline: 3.06 ft3 over 1000 cycles.
+  assert(w.apply_reading(1003.06, -995.0, false, false) == W::CALIBRATED);
+  assert(near(w.cubic_feet_per_cycle, 0.00306));
+
+  // Typos are rejected without changing anything.
+  const W before = w;
+  assert(w.apply_reading(1030.6, -1100.0, false, false) == W::IMPLAUSIBLE);
+  assert(w.water_cubic_feet == before.water_cubic_feet && w.cubic_feet_per_cycle == before.cubic_feet_per_cycle);
+  assert(w.apply_reading(999.0, -1100.0, false, false) == W::BELOW_BASELINE);
+  assert(w.anchor_reading == before.anchor_reading);
+
+  // Water flowing at the reading: total aligned, calibration untouched.
+  assert(w.apply_reading(1003.4, -1105.0, false, true) == W::FLOWING);
+  assert(w.water_cubic_feet == 1003.4 && near(w.cubic_feet_per_cycle, 0.00306));
+
+  // A new baseline is accepted unconditionally and restarts the history.
+  assert(w.apply_reading(2000.0, -1110.0, true, false) == W::BASELINE);
+  assert(w.baseline_reading == 2000.0 && w.water_cubic_feet == 2000.0 && near(w.cubic_feet_per_cycle, 0.00306));
+
+  // Magnetic recalibration: wait for a reading; keep the factor as a seed.
+  w.reference_changed();
+  assert(!w.valid && !w.factor_measured && w.direction == 0);
+  w.observe(50.0);
+  assert(w.water_cubic_feet == 2000.0);
+  assert(w.apply_reading(2000.5, 0.0, false, false) == W::BASELINE);
+
+  // Migration from 0.1.x: total keeps counting; first reading starts a baseline.
+  W m;
+  m.migrate(0.002971, 319124.188, 6708.0, -1, true);
+  assert(m.valid && m.factor_measured && !m.baseline_valid && m.anchor_cycle == -6708.0);
+  m.observe(-6718.0);
+  assert(near(m.water_cubic_feet, 319124.188 + 10 * 0.002971));
+  assert(m.apply_reading(319124.815, -6718.0, false, false) == W::BASELINE);
+  assert(m.water_cubic_feet == 319124.815 && m.cubic_feet_per_cycle == 0.002971);
+  // 2.0 ft3 later the meter shows 0.75% more than the old factor predicts.
+  const double cycles = 2.0 / 0.002971 / 1.0075;
+  assert(m.apply_reading(319126.815, -6718.0 - cycles, false, false) == W::CALIBRATED);
+  assert(near(m.cubic_feet_per_cycle, 0.002971 * 1.0075, 1e-9));
+  W bad;
+  bad.migrate(0.0, 1.0, 1.0, 1, true);
+  assert(!bad.valid);
+
+  // Large readings keep sub-thousandth precision in double.
+  W big;
+  assert(big.apply_reading(9999999.999, 0.0, false, false) == W::BASELINE);
+  assert(big.water_cubic_feet == 9999999.999);
+  return 0;
 }

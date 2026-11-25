@@ -13,7 +13,7 @@ A battery-powered reader for mechanical water meters, similar in idea to a Flume
   - The model 40 makes about 22.45 nutations per gallon, so 100 Hz sampling covers flows well past the meter's rating.
 - **Base station:** a Heltec Wireless Stick V1 (ESP32, SX1276, 64×32 OLED).
   - It receives the sensor's reports and exposes them to Home Assistant through the native ESPHome API.
-  - Its web page controls magnetic calibration, volume calibration and the sensor's development mode.
+  - Its web page takes mechanical meter readings, which keep the total and the volume calibration up to date, and controls magnetic calibration and the sensor's development mode.
 - **Link:** ESPHome `packet_transport` over LoRa at SF7, 125 kHz bandwidth, encrypted with a shared key. Both radios are set to 915 MHz; change the frequency to suit your region.
 - **Development mode:** turned on from the base. The sensor stays awake, shows diagnostics on its OLED and joins Wi-Fi for wireless firmware updates.
   - If it can't join the configured network, after about 60 seconds it opens a hotspot called `WaterSensor`, password `devpass1`. Its web page is at http://192.168.4.1, user `admin` with the same password.
@@ -63,8 +63,8 @@ The version and commit appear in the boot log, at the top of the sensor's diagno
 | `ulp_counter_snapshot.h` | Consistent reads of the counter while the ULP may be writing it. |
 | `ulp_calibration.h` | Converts a magnetic calibration into the ULP tracker's parameters. |
 | `meter_algorithm.h` | Magnetic calibration fit and the main-processor reference meter tracker. |
-| `water_calibration.h` | Volume-per-turn calibration and cumulative total arithmetic. |
-| `meter_reading.h` | Parses meter readings in cubic feet without floating-point rounding. |
+| `water_calibration.h` | Ongoing volume calibration from mechanical meter readings, and the cumulative total. |
+| `meter_reading.h` | Base side of meter readings: parsing without floating-point rounding, request state and status text. |
 | `battery_filter.h` | Median filter for battery voltage, which rejects samples disturbed by radio current. |
 | `firmware_version.h` | Encodes the sensor's version and commit for LoRa and formats them on the base. |
 | `mag_plot.h` | Sample buffer for the OLED's magnetometer plot during calibration. |
