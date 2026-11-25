@@ -40,11 +40,6 @@ globals:
   - id: reading_request_ms
     type: uint32_t
     initial_value: "0"
-  # 1 = apply, 2 = apply as a new calibration baseline.
-  - id: reading_request_kind
-    type: int
-    restore_value: true
-    initial_value: "1"
 logger:
 api:
 ota:
@@ -84,7 +79,6 @@ packet_transport:
   sensors:
     - requested_reading_whole
     - requested_reading_thousandths
-    - requested_reading_kind
     # Last, so the sensor has the rest of the request when the id arrives.
     - requested_reading_id
   binary_sensors:
@@ -110,11 +104,6 @@ sensor:
     update_interval: 3s
     lambda: |-
       return reading_pending(id(reading_request_id), id(reading_ack).state, id(reading_request_ms), millis()) ? float(id(reading_request_thousandths)) : NAN;
-  - platform: template
-    id: requested_reading_kind
-    update_interval: 3s
-    lambda: |-
-      return reading_pending(id(reading_request_id), id(reading_ack).state, id(reading_request_ms), millis()) ? float(id(reading_request_kind)) : NAN;
   - platform: packet_transport
     provider: water-meter-sensor
     remote_id: tx_reading_ack
@@ -266,21 +255,9 @@ button:
   - platform: template
     name: Apply Mechanical Meter Reading
     on_press:
-      - script.execute:
-          id: queue_meter_reading
-          kind: 1
-  # Also discards the calibration history: use after a rejected reading you
-  # have double-checked, or after moving the sensor.
-  - platform: template
-    name: Apply Mechanical Meter Reading as New Baseline
-    on_press:
-      - script.execute:
-          id: queue_meter_reading
-          kind: 2
+      - script.execute: queue_meter_reading
 script:
   - id: queue_meter_reading
-    parameters:
-      kind: int
     then:
       - lambda: |-
           uint32_t whole = 0, thousandths = 0;
@@ -291,10 +268,9 @@ script:
           id(reading_request_id) += 1;
           id(reading_request_whole) = whole;
           id(reading_request_thousandths) = thousandths;
-          id(reading_request_kind) = kind;
           id(reading_request_ms) = millis() | 1;
-          ESP_LOGI("meter_reading", "Request %u: %u.%03u (kind %d)", unsigned(id(reading_request_id)),
-                   unsigned(whole), unsigned(thousandths), kind);
+          ESP_LOGI("meter_reading", "Request %u: %u.%03u", unsigned(id(reading_request_id)),
+                   unsigned(whole), unsigned(thousandths));
       - component.update: requested_reading_id
 switch:
   - platform: template

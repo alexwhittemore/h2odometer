@@ -12,6 +12,8 @@
 #include "ulp_calibration.h"
 #include "ulp_counter_snapshot.h"
 #include "battery_filter.h"
+#include <cstring>
+#include <type_traits>
 
 struct UlpRetainedMeter {
   uint32_t signature;
@@ -26,8 +28,14 @@ struct UlpRetainedMeter {
   uint32_t report_latency_us;
   MeterCalibration calibration;
   double origin;
-  WaterCalibration water;
+  // Raw copy of `water`. WaterCalibration has default member values, so
+  // storing it directly would give this struct a constructor, and C++ would
+  // re-run it on every boot, including each wake from deep sleep.
+  alignas(8) unsigned char water[sizeof(WaterCalibration)];
 };
+// RTC memory must not be touched by startup code, or deep sleep loses it.
+static_assert(std::is_trivially_default_constructible<UlpRetainedMeter>::value, "RTC state must not be constructed at boot");
+static_assert(std::is_trivially_default_constructible<BatteryFilter>::value, "RTC state must not be constructed at boot");
 RTC_DATA_ATTR UlpRetainedMeter retained_meter;
 // Cycle position at the last two reports (~10 s apart), to tell whether water
 // is flowing when a meter reading arrives. NaN after a restart.
@@ -60,7 +68,7 @@ static constexpr uint32_t BATTERY_SETTLE_MS = 100;
 // replaced. (The meter reading status is stored with the volume calibration.)
 RTC_DATA_ATTR int calibration_status_rtc = 0;
 // Bumped whenever UlpRetainedMeter's layout changes so stale RTC data is ignored.
-static constexpr uint32_t ULP_METER_SIGNATURE = 0x6729ad88U;
+static constexpr uint32_t ULP_METER_SIGNATURE = 0x6729ad89U;
 
 // Sampling is ~100 Hz: the ULP timer (sensor.yaml wakeup_period) counts only
 // while the ULP is halted, so the spacing is that period plus the program's
@@ -171,13 +179,13 @@ inline bool ulp_sync_meter(UlpCounterSnapshot &sample) {
 
 inline void ulp_save_retained_meter() {
   retained_meter.calibration = meter.cal;
-  retained_meter.water = water;
+  std::memcpy(retained_meter.water, &water, sizeof water);
   retained_meter.signature = ULP_METER_SIGNATURE;
 }
 
 inline void ulp_restore_retained_meter() {
   meter.cal = retained_meter.calibration;
-  water = retained_meter.water;
+  std::memcpy(&water, retained_meter.water, sizeof water);
 }
 
 // A single NVS blob keeps the calibration, count and water high-water mark

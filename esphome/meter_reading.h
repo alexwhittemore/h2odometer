@@ -54,9 +54,8 @@ inline const char *reading_status_text(float code) {
     case 2: return "Total set; calibration updates once 1 ft3 has passed since the baseline";
     case 3: return "Total set and calibration updated";
     case 4: return "Total set; water was flowing, so calibration was not changed";
-    case -1: return "Rejected: invalid reading, or no magnetic calibration";
-    case -2: return "Rejected: lower than the calibration baseline reading";
-    case -3: return "Rejected: over 10% from the calibration. Check the reading, or apply it as a new baseline";
+    case 5: return "Total set; reading didn't fit the earlier ones, so the calibration baseline restarted";
+    case -1: return "Not applied: invalid reading, or no magnetic calibration";
     default: return "Unknown status";
   }
 }

@@ -374,8 +374,8 @@ binary_sensor:
             }
 sensor:
   # Meter reading request from the base, sent until acknowledged: an id
-  # (NaN when none is pending), the reading, and kind 1 = apply, 2 = apply as
-  # a new calibration baseline. Processed by the meter-reading interval.
+  # (NaN when none is pending) and the reading. Processed by the
+  # meter-reading interval.
   - platform: packet_transport
     provider: water-meter-base
     remote_id: requested_reading_id
@@ -390,11 +390,6 @@ sensor:
     provider: water-meter-base
     remote_id: requested_reading_thousandths
     id: remote_reading_thousandths
-    internal: true
-  - platform: packet_transport
-    provider: water-meter-base
-    remote_id: requested_reading_kind
-    id: remote_reading_kind
     internal: true
   - platform: template
     id: mag_x
@@ -638,8 +633,7 @@ interval:
           if (request != water.last_request) {
             const float whole = id(remote_reading_whole).state;
             const float thousandths = id(remote_reading_thousandths).state;
-            const float kind = id(remote_reading_kind).state;
-            if (!std::isfinite(whole) || !std::isfinite(thousandths) || !std::isfinite(kind)) return;
+            if (!std::isfinite(whole) || !std::isfinite(thousandths)) return;
             UlpCounterSnapshot sample{};
             if (!id(ulp_ready) || !ulp_sync_meter(sample)) return;  // retry next second
             const bool reading_valid = whole >= 0 && whole <= 10000000 && whole == floorf(whole) &&
@@ -647,14 +641,14 @@ interval:
             const double reading = double(whole) + double(thousandths) / 1000.0;
             const bool flowing = water_flowing(meter.signed_cycles);
             if (!meter.cal.valid || !reading_valid) water.status = WaterCalibration::INVALID;
-            else water.apply_reading(reading, meter.signed_cycles, kind == 2, flowing);
+            else water.apply_reading(reading, meter.signed_cycles, flowing);
             water.last_request = request;
             // Restart the ULP's forward high-water mark at the current position.
             if (!ulp_set_direction(water.direction)) ESP_LOGE("lp", "ULP direction update failed");
             if (!ulp_checkpoint_write()) ESP_LOGE("lp", "Meter reading checkpoint failed");
             ulp_save_retained_meter();
-            ESP_LOGI("water", "reading %.3f (request %u, kind %.0f, flowing %d): status %d, total %.3f, %.7f ft3/cycle%s",
-                     reading, unsigned(request), kind, flowing, int(water.status), water.water_cubic_feet,
+            ESP_LOGI("water", "reading %.3f (request %u, flowing %d): status %d, total %.3f, %.7f ft3/cycle%s",
+                     reading, unsigned(request), flowing, int(water.status), water.water_cubic_feet,
                      water.cubic_feet_per_cycle, water.factor_measured ? "" : " (default)");
             id(tx_volume_status).publish_state(water.status);
             id(tx_water_total).update();

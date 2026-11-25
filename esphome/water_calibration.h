@@ -21,8 +21,8 @@ struct WaterCalibration {
   static constexpr double DEFAULT_CUBIC_FEET_PER_CYCLE = 1.0 / (22.45 * 7.48052 * 2.0);
   // Water needed since the baseline before a reading recalculates the factor.
   static constexpr double MIN_CALIBRATION_FT3 = 1.0;
-  // Largest accepted change from a measured factor; larger implies a typo or a
-  // moved sensor (apply the reading as a new baseline instead).
+  // Largest change from a measured factor a reading may imply; beyond it the
+  // reading is taken to be a typo or a moved sensor and restarts the baseline.
   static constexpr double MAX_FACTOR_CHANGE = 0.10;
   // Movement from the anchor that fixes the forward direction when unknown.
   static constexpr double DIRECTION_CYCLES = 20.0;
@@ -33,9 +33,8 @@ struct WaterCalibration {
     ALIGNED = 2,       // total set; too little water since the baseline to recalibrate
     CALIBRATED = 3,    // total set and volume per cycle recalculated
     FLOWING = 4,       // total set; calibration skipped because water was flowing
+    RESTARTED = 5,     // total set; reading didn't fit the baseline, so it restarted here
     INVALID = -1,      // unusable reading, or no magnetic calibration
-    BELOW_BASELINE = -2,  // reading is lower than the baseline reading
-    IMPLAUSIBLE = -3,  // implies more than MAX_FACTOR_CHANGE; nothing changed
   };
 
   double cubic_feet_per_cycle = DEFAULT_CUBIC_FEET_PER_CYCLE;
@@ -68,32 +67,23 @@ struct WaterCalibration {
     return found_direction;
   }
 
-  // Applies a mechanical meter reading taken at `cycle`. `new_baseline`
-  // discards the calibration history; `flowing` means water was moving when
-  // the reading was captured, so it is too imprecise to calibrate from.
-  Status apply_reading(double reading, double cycle, bool new_baseline, bool flowing) {
+  // Applies a mechanical meter reading taken at `cycle`. The total always
+  // becomes the reading. `flowing` means water was moving when the reading was
+  // captured, so it is too imprecise to calibrate from.
+  Status apply_reading(double reading, double cycle, bool flowing) {
     if (!std::isfinite(reading) || reading < 0 || !std::isfinite(cycle)) return finish(INVALID);
-    if (new_baseline || !baseline_valid) {
-      align(reading, cycle);
-      if (flowing) {
-        baseline_valid = false;
-        return finish(FLOWING);
-      }
-      baseline_valid = true;
-      baseline_reading = reading;
-      baseline_cycle = cycle;
-      return finish(BASELINE);
-    }
-    if (reading < baseline_reading) return finish(BELOW_BASELINE);
+    if (!baseline_valid) return start_baseline(reading, cycle, flowing, BASELINE);
     const double volume = reading - baseline_reading;
     const double moved = cycle - baseline_cycle;
-    if (factor_measured) {
-      // Compare with what the current calibration predicts since the baseline.
+    // A reading below the baseline, or far from what a measured calibration
+    // predicts, means a typo or a moved sensor: keep the factor, restart here.
+    bool fits = volume >= 0;
+    if (fits && factor_measured) {
       const double predicted = std::fabs(moved) * cubic_feet_per_cycle;
       const bool backwards = direction != 0 && moved * direction < 0 && std::fabs(moved) >= 1.0;
-      if (backwards || std::fabs(volume - predicted) > MAX_FACTOR_CHANGE * std::fmax(predicted, MIN_CALIBRATION_FT3))
-        return finish(IMPLAUSIBLE);
+      fits = !backwards && std::fabs(volume - predicted) <= MAX_FACTOR_CHANGE * std::fmax(predicted, MIN_CALIBRATION_FT3);
     }
+    if (!fits) return start_baseline(reading, cycle, flowing, RESTARTED);
     align(reading, cycle);
     if (flowing) return finish(FLOWING);
     if (volume < MIN_CALIBRATION_FT3 || std::fabs(moved) < 1.0) return finish(ALIGNED);
@@ -128,6 +118,14 @@ struct WaterCalibration {
   }
 
  private:
+  Status start_baseline(double reading, double cycle, bool flowing, Status started) {
+    align(reading, cycle);
+    // A reading taken while water flows is too imprecise to anchor a baseline.
+    baseline_valid = !flowing;
+    baseline_reading = reading;
+    baseline_cycle = cycle;
+    return finish(flowing ? FLOWING : started);
+  }
   void align(double reading, double cycle) {
     valid = true;
     anchor_reading = water_cubic_feet = reading;
