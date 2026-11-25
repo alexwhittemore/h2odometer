@@ -1,0 +1,288 @@
+esphome:
+  name: water-meter-base
+  friendly_name: Water Meter Base
+  includes:
+    - meter_reading.h
+esp32:
+  board: heltec_wireless_stick
+  framework:
+    type: esp-idf
+globals:
+  - id: last_sensor_seen
+    type: uint32_t
+    initial_value: "0"
+  - id: has_sensor_seen
+    type: bool
+    initial_value: "false"
+logger:
+api:
+ota:
+  - platform: esphome
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+web_server:
+  port: 80
+spi:
+  clk_pin: GPIO5
+  mosi_pin: GPIO27
+  miso_pin: GPIO19
+sx127x:
+  id: lora
+  dio0_pin: GPIO26
+  cs_pin: GPIO18
+  rst_pin: GPIO14
+  pa_pin: BOOST
+  pa_power: 2
+  bandwidth: 125_0kHz
+  crc_enable: true
+  frequency: 915MHz
+  modulation: LORA
+  preamble_size: 8
+
+  rx_start: true
+  sync_value: 0x12
+  spreading_factor: 7
+  coding_rate: CR_4_5
+packet_transport:
+  id: base_transport
+  platform: sx127x
+  sx127x_id: lora
+  update_interval: 3s
+  encryption: !secret lora_key
+  sensors:
+    - requested_ft3_whole
+    - requested_ft3_hundredths
+  binary_sensors:
+    - requested_volume_capture
+    - requested_calibration
+    - requested_development
+  providers:
+    - name: water-meter-sensor
+      encryption: !secret lora_key
+sensor:
+  - platform: template
+    id: requested_ft3_whole
+    update_interval: 3s
+    lambda: |-
+      uint32_t whole = 0, hundredths = 0;
+      if (!parse_meter_reading(id(meter_reading_input).state, whole, hundredths)) return NAN;
+      return float(whole);
+  - platform: template
+    id: requested_ft3_hundredths
+    update_interval: 3s
+    lambda: |-
+      uint32_t whole = 0, hundredths = 0;
+      if (!parse_meter_reading(id(meter_reading_input).state, whole, hundredths)) return NAN;
+      return float(hundredths);
+  - platform: packet_transport
+    provider: water-meter-sensor
+    internal: false
+    remote_id: tx_x
+    name: Magnetic X
+    unit_of_measurement: "µT"
+  - platform: packet_transport
+    provider: water-meter-sensor
+    internal: false
+    remote_id: tx_y
+    name: Magnetic Y
+    unit_of_measurement: "µT"
+  - platform: packet_transport
+    provider: water-meter-sensor
+    internal: false
+    remote_id: tx_z
+    name: Magnetic Z
+    unit_of_measurement: "µT"
+  - platform: packet_transport
+    provider: water-meter-sensor
+    internal: false
+    remote_id: tx_norm
+    name: Magnetic Norm
+    unit_of_measurement: "µT"
+  - platform: packet_transport
+    provider: water-meter-sensor
+    internal: false
+    remote_id: battery_volts
+    name: Sensor Battery Voltage
+    unit_of_measurement: V
+    device_class: voltage
+
+  - platform: packet_transport
+    provider: water-meter-sensor
+    internal: false
+    remote_id: tx_cycles
+    name: Experimental Magnetic Cycles
+    accuracy_decimals: 3
+    icon: mdi:rotate-3d-variant
+  - platform: packet_transport
+    provider: water-meter-sensor
+    internal: false
+    remote_id: tx_cal_status
+    name: Magnetic Calibration Status Code
+    accuracy_decimals: 0
+  - platform: packet_transport
+    provider: water-meter-sensor
+    internal: false
+    remote_id: tx_samples
+    name: Calibration Samples
+    accuracy_decimals: 0
+  - platform: packet_transport
+    provider: water-meter-sensor
+    internal: false
+    remote_id: battery_percent
+    name: Sensor Battery Estimate
+    unit_of_measurement: "%"
+    accuracy_decimals: 0
+    device_class: battery
+    state_class: measurement
+  - platform: packet_transport
+    provider: water-meter-sensor
+    internal: false
+    remote_id: tx_development_status
+    name: Sensor Development Status Code
+    accuracy_decimals: 0
+  - platform: packet_transport
+    provider: water-meter-sensor
+    internal: false
+    remote_id: tx_ulp_health
+    name: Sensor Low Power Sampler Health
+    accuracy_decimals: 0
+  - platform: packet_transport
+    provider: water-meter-sensor
+    internal: false
+    remote_id: tx_ulp_rejected
+    name: Sensor Low Power Rejected Samples
+    accuracy_decimals: 0
+  - platform: packet_transport
+    provider: water-meter-sensor
+    internal: false
+    remote_id: tx_ulp_sample_rate
+    name: Sensor Magnetometer Samples Per Second
+    unit_of_measurement: "Hz"
+    accuracy_decimals: 1
+  - platform: packet_transport
+    provider: water-meter-sensor
+    internal: false
+    remote_id: tx_ulp_read_errors
+    name: Sensor Low Power Read Errors
+    accuracy_decimals: 0
+
+  - platform: packet_transport
+    provider: water-meter-sensor
+    internal: false
+    remote_id: tx_water_total
+    name: Water Meter Total Experimental
+    unit_of_measurement: "ft³"
+    device_class: water
+    state_class: total_increasing
+    accuracy_decimals: 3
+  - platform: packet_transport
+    provider: water-meter-sensor
+    internal: false
+    remote_id: tx_volume_factor
+    name: Calibration Cubic Feet Per Cycle
+    unit_of_measurement: "ft³"
+    accuracy_decimals: 5
+  - platform: packet_transport
+    provider: water-meter-sensor
+    internal: false
+    remote_id: tx_volume_status
+    name: Volume Calibration Status Code
+    accuracy_decimals: 0
+  - platform: packet_transport
+    provider: water-meter-sensor
+    internal: false
+    remote_id: tx_reading_whole_echo
+    name: Sensor Received Whole Cubic Feet
+    unit_of_measurement: "ft³"
+    accuracy_decimals: 0
+  - platform: packet_transport
+    provider: water-meter-sensor
+    internal: false
+    remote_id: tx_reading_hundredths_echo
+    name: Sensor Received Hundredths of Cubic Foot
+    accuracy_decimals: 0
+  - platform: packet_transport
+    provider: water-meter-sensor
+    internal: true
+    remote_id: tx_heartbeat
+    id: sensor_heartbeat
+    on_value:
+      then:
+        - lambda: |-
+            id(has_sensor_seen)=true;
+            id(last_sensor_seen)=millis();
+            ESP_LOGD("link", "sensor heartbeat %.1f; replying", x);
+        # The sensor listens only briefly after each report; answer right
+        # away so pending requests reach it without waiting for the 3 s cycle.
+        - delay: 100ms
+        - component.update: base_transport
+  - platform: packet_transport
+    provider: water-meter-sensor
+    internal: false
+    remote_id: tx_capture_whole
+    name: Captured Start Whole Cubic Feet
+    unit_of_measurement: "ft³"
+    accuracy_decimals: 0
+  - platform: packet_transport
+    provider: water-meter-sensor
+    internal: false
+    remote_id: tx_capture_hundredths
+    name: Captured Start Hundredths of Cubic Foot
+    accuracy_decimals: 0
+  - platform: packet_transport
+    provider: water-meter-sensor
+    internal: false
+    remote_id: tx_capture_cycle
+    name: Captured Start Cycles
+    accuracy_decimals: 3
+text:
+  - platform: template
+    id: meter_reading_input
+    name: Meter Reading Cubic Feet
+    mode: text
+    min_length: 1
+    max_length: 11
+    initial_value: "0"
+    restore_value: true
+    set_action:
+      - lambda: |-
+          uint32_t whole = 0, hundredths = 0;
+          if (parse_meter_reading(x, whole, hundredths)) {
+            id(meter_reading_input).publish_state(x);
+          } else {
+            ESP_LOGW("meter_reading", "Invalid reading: use 0 to 10000000 with up to two decimal places");
+          }
+switch:
+  - platform: template
+    name: Volume Calibration Capture
+    id: volume_switch
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+  - platform: template
+    name: Sensor Development Mode
+    id: dev_switch
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+  - platform: template
+    name: Magnetic Calibration Capture
+    id: cal_switch
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+binary_sensor:
+  - platform: template
+    id: requested_calibration
+    internal: true
+    lambda: return id(cal_switch).state;
+  - platform: template
+    id: requested_development
+    internal: true
+    lambda: return id(dev_switch).state;
+  - platform: template
+    id: requested_volume_capture
+    internal: true
+    lambda: return id(volume_switch).state;
+  - platform: template
+    name: Sensor Link Fresh
+    device_class: connectivity
+    lambda: return id(has_sensor_seen) && uint32_t(millis() - id(last_sensor_seen)) < 45000;

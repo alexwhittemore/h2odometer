@@ -1,0 +1,891 @@
+# Experimental low-power firmware; physical meter accuracy remains unvalidated.
+esphome:
+  name: water-meter-sensor
+  friendly_name: Water Meter Sensor
+  includes:
+    - meter_algorithm.h
+    - water_calibration.h
+    - ulp/phase_tracker.h
+    - ulp/shared_counter.h
+    - ulp_calibration.h
+    - ulp_counter_snapshot.h
+    - ulp_runtime.h
+    - mag_plot.h
+    - battery_filter.h
+  on_boot:
+    - priority: 1100
+      then:
+        - lambda: |-
+            gpio_set_direction(GPIO_NUM_36, GPIO_MODE_OUTPUT);
+            gpio_set_level(GPIO_NUM_36, 0);
+    - priority: 790
+      then:
+        - output.turn_on: vext
+    # Runs right after the display's own setup (priority 400) turns the panel
+    # on, before anything is drawn: the OLED stays dark during normal wakes.
+    - priority: 390
+      then:
+        - lambda: id(oled_display).turn_off();
+    - priority: -100
+      then:
+        - lambda: |-
+            meter.cal.center[0] = id(cal_c0); meter.cal.center[1] = id(cal_c1); meter.cal.center[2] = id(cal_c2);
+            meter.cal.radius[0] = id(cal_r0); meter.cal.radius[1] = id(cal_r1); meter.cal.radius[2] = id(cal_r2);
+            meter.cal.axis_a = id(cal_a); meter.cal.axis_b = id(cal_b); meter.cal.valid = id(cal_valid);
+            meter.signed_cycles = id(saved_cycles);
+            water.cubic_feet_per_cycle = id(saved_ft3_factor);
+            water.water_cubic_feet = id(saved_ft3_total);
+            water.high_water_cycle = id(saved_ft3_high);
+            water.direction = id(saved_ft3_direction);
+            water.valid = id(saved_ft3_valid);
+            esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);
+            bool resume = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER &&
+                          retained_meter.signature == ULP_METER_SIGNATURE;
+            id(timer_wake) = resume;
+            if (resume) {
+              ulp_restore_retained_meter();
+              id(ulp_ready) = true;
+            } else {
+              int checkpoint_status = ulp_checkpoint_load();
+              if (checkpoint_status > 0) ESP_LOGI("lp", "Restored atomic checkpoint");
+              if (checkpoint_status < 0) {
+                meter.cal.valid = false; water.valid = false;
+                ESP_LOGE("lp", "Checkpoint unavailable or corrupt; recalibration required");
+              }
+              retained_meter.last_checkpoint_attempts = 0;
+              retained_meter.origin = meter.signed_cycles;
+              retained_meter.signature = 0;
+              retained_meter.measured_hz = NAN;
+              battery_filter.reset();
+              retained_meter.last_report_rtc_us = 0;
+              retained_meter.expected_wake_rtc_us = 0;
+              retained_meter.report_latency_us = DEFAULT_REPORT_LATENCY_US;
+              auto cfg = ULP_RISCV_I2C_DEFAULT_CONFIG();
+              cfg.i2c_pin_cfg.sda_io_num = GPIO_NUM_3;
+              cfg.i2c_pin_cfg.scl_io_num = GPIO_NUM_2;
+              auto err = ulp_riscv_i2c_master_init(&cfg);
+              if (err == ESP_OK) {
+                ulp_riscv_i2c_master_set_slave_addr(0x30);
+                if (id(ulp_meter).load_and_run()) {
+                  id(ulp_ready) = true;
+                  ulp_rate_reset(0);
+                  if (meter.cal.valid && !ulp_configure_meter(meter.cal, water.direction)) {
+                    id(ulp_ready) = false;
+                    ESP_LOGE("lp", "ULP calibration load failed at boot");
+                  }
+                }
+              }
+              ulp_save_retained_meter();
+            }
+            ESP_LOGI("lp", "resume=%d ready=%d", resume, id(ulp_ready));
+        - script.execute: send_report
+esp32:
+  board: esp32-s3-devkitc-1
+  framework:
+    type: esp-idf
+esp32_ulp:
+  id: ulp_meter
+  sources:
+    - ulp/meter_counter.c
+  # Sample spacing = this timer period + ~1.7 ms ULP run time ~= 10 ms (100 Hz).
+  # Measured on hardware and reported as "Magnetometer Samples Per Second".
+  wakeup_period: 8300us
+  run_on_boot: false
+deep_sleep:
+  id: low_power_sleep
+  sleep_duration: 10s
+globals:
+  - id: sleep_synced
+    type: bool
+    initial_value: "false"
+  - id: screen_tick
+    type: uint32_t
+    initial_value: "0"
+  - id: timer_wake
+    type: bool
+    initial_value: "false"
+  - id: report_sent_ms
+    type: uint32_t
+    initial_value: "0"
+  - id: ulp_ready
+    type: bool
+    initial_value: "false"
+  - id: ulp_last_success_count
+    type: uint32_t
+    initial_value: "0"
+  - id: ulp_last_success_time
+    type: uint32_t
+    initial_value: "0"
+  - id: cal_c0
+    type: float
+    restore_value: true
+    initial_value: "0"
+  - id: cal_c1
+    type: float
+    restore_value: true
+    initial_value: "0"
+  - id: cal_c2
+    type: float
+    restore_value: true
+    initial_value: "0"
+  - id: cal_r0
+    type: float
+    restore_value: true
+    initial_value: "0"
+  - id: cal_r1
+    type: float
+    restore_value: true
+    initial_value: "0"
+  - id: cal_r2
+    type: float
+    restore_value: true
+    initial_value: "0"
+  - id: cal_a
+    type: int
+    restore_value: true
+    initial_value: "0"
+  - id: cal_b
+    type: int
+    restore_value: true
+    initial_value: "0"
+  - id: cal_valid
+    type: bool
+    restore_value: true
+    initial_value: "0"
+  - id: saved_ft3_factor
+    type: double
+    restore_value: true
+    initial_value: "0"
+  - id: saved_ft3_total
+    type: double
+    restore_value: true
+    initial_value: "0"
+  - id: saved_ft3_high
+    type: double
+    restore_value: true
+    initial_value: "0"
+  - id: saved_ft3_direction
+    type: int
+    restore_value: true
+    initial_value: "0"
+  - id: saved_ft3_valid
+    type: bool
+    restore_value: true
+    initial_value: "0"
+  - id: volume_started_ms
+    type: uint32_t
+    initial_value: "0"
+  - id: volume_inhibited
+    type: bool
+    restore_value: true
+    initial_value: "false"
+  - id: calibration_inhibited
+    type: bool
+    restore_value: true
+    initial_value: "false"
+  - id: saved_cycles
+    type: double
+    restore_value: true
+    initial_value: "0.0"
+  - id: development_started
+    type: uint32_t
+    initial_value: "0"
+  - id: development_inhibited
+    type: bool
+    restore_value: true
+    initial_value: "false"
+  - id: development_active
+    type: bool
+    initial_value: "false"
+  - id: calibration_started
+    type: uint32_t
+    initial_value: "0"
+preferences:
+  flash_write_interval: 60s
+logger:
+  hardware_uart: UART0
+  level: DEBUG
+wifi:
+  id: sensor_wifi
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  enable_on_boot: false
+  reboot_timeout: 0s
+  ap:
+    ssid: "WaterSensor"
+    password: "devpass1"
+    ap_timeout: 60s
+captive_portal:
+web_server:
+  port: 80
+  auth:
+    username: admin
+    password: "devpass1"
+ota:
+  - platform: esphome
+    password: !secret sensor_ota_password
+    on_begin:
+      - lambda: id(development_started) = millis();
+    on_progress:
+      - lambda: id(development_started) = millis();
+    # An OTA reboot is a cold start that restores the last checkpoint; save one
+    # now so usage since the periodic checkpoint is not lost.
+    on_end:
+      - lambda: |-
+          UlpCounterSnapshot sample{};
+          if (id(ulp_ready) && ulp_sync_meter(sample) && ulp_checkpoint_write())
+            ESP_LOGI("lp", "Checkpoint saved before OTA reboot");
+          else
+            ESP_LOGE("lp", "Checkpoint before OTA reboot failed");
+  - platform: web_server
+    on_begin:
+      - lambda: id(development_started) = millis();
+    on_progress:
+      - lambda: id(development_started) = millis();
+    # An OTA reboot is a cold start that restores the last checkpoint; save one
+    # now so usage since the periodic checkpoint is not lost.
+    on_end:
+      - lambda: |-
+          UlpCounterSnapshot sample{};
+          if (id(ulp_ready) && ulp_sync_meter(sample) && ulp_checkpoint_write())
+            ESP_LOGI("lp", "Checkpoint saved before OTA reboot");
+          else
+            ESP_LOGE("lp", "Checkpoint before OTA reboot failed");
+spi:
+  clk_pin: GPIO9
+  mosi_pin: GPIO10
+  miso_pin: GPIO11
+i2c:
+  - id: display_bus
+    sda: GPIO17
+    scl: GPIO18
+    scan: false
+    frequency: 400kHz
+output:
+  - platform: gpio
+    id: vext
+    pin:
+      number: GPIO36
+      inverted: true
+sx126x:
+  id: lora
+  dio1_pin: GPIO14
+  cs_pin: GPIO8
+  busy_pin: GPIO13
+  rst_pin: GPIO12
+  pa_power: 2
+  bandwidth: 125_0kHz
+  crc_enable: true
+  frequency: 915MHz
+  modulation: LORA
+  hw_version: sx1262
+  rf_switch: true
+  spreading_factor: 7
+  coding_rate: CR_4_5
+  tcxo_voltage: 1_8V
+packet_transport:
+  id: sensor_transport
+  platform: sx126x
+  sx126x_id: lora
+  # Reports are sent only by the send_report script (each wake, then every
+  # 10 s while awake). Free-running sends would collide with the base's reply.
+  update_interval: never
+  encryption: !secret lora_key
+  providers:
+    - name: water-meter-base
+      encryption: !secret lora_key
+  sensors:
+    - tx_x
+    - tx_y
+    - tx_z
+    - tx_norm
+    - battery_volts
+    - tx_cycles
+    - tx_cal_status
+    - tx_samples
+    - battery_percent
+    - tx_development_status
+    - tx_water_total
+    - tx_volume_status
+    - tx_reading_whole_echo
+    - tx_reading_hundredths_echo
+    - tx_volume_factor
+    - tx_capture_whole
+    - tx_capture_hundredths
+    - tx_capture_cycle
+    - tx_ulp_health
+    - tx_ulp_rejected
+    - tx_ulp_read_errors
+    - tx_ulp_sample_rate
+    # Keep last: packets go out in this order, and the base answers the packet
+    # carrying the heartbeat, so its reply must follow the sensor's final packet.
+    - tx_heartbeat
+binary_sensor:
+  - platform: packet_transport
+    provider: water-meter-base
+    remote_id: requested_volume_capture
+    id: volume_request
+    internal: true
+    # Each wake starts with no state, so the first value heard from the base is
+    # the "initial" state; without this, on_state would ignore an ON request.
+    trigger_on_initial_state: true
+  - platform: packet_transport
+    provider: water-meter-base
+    remote_id: requested_development
+    id: development_request
+    internal: true
+    # Each wake starts with no state, so the first value heard from the base is
+    # the "initial" state; without this, on_state would ignore an ON request.
+    trigger_on_initial_state: true
+    on_state:
+      then:
+        # An OFF from the base re-arms development mode after a timeout.
+        - lambda: |-
+            if (!x && id(development_inhibited)) {
+              id(development_inhibited) = false;
+              ESP_LOGI("lp", "Development request off; timeout latch cleared");
+            }
+        - if:
+            condition:
+              lambda: return x && !id(development_active) && !id(development_inhibited);
+            then:
+              - lambda: |-
+                  id(development_started) = millis();
+                  id(development_active) = true;
+                  id(tx_development_status).publish_state(1);
+              - wifi.enable:
+            else:
+              - if:
+                  condition:
+                    lambda: return !x && id(development_active);
+                  then:
+                    - wifi.disable:
+                    - lambda: |-
+                        id(development_active) = false;
+                        id(tx_development_status).publish_state(0);
+  - platform: packet_transport
+    provider: water-meter-base
+    remote_id: requested_calibration
+    id: calibration_request
+    internal: true
+    # Each wake starts with no state, so the first value heard from the base is
+    # the "initial" state; without this, on_state would ignore an ON request.
+    trigger_on_initial_state: true
+    on_state:
+      then:
+        - lambda: |-
+            if (!x) id(calibration_inhibited) = false;
+            if (x && !id(calibration_inhibited) && !meter.collecting) {
+              meter.start_calibration();
+              id(calibration_started) = millis();
+              calibration_status_rtc = 1;
+              id(tx_cal_status).publish_state(1);
+            } else if (!x && meter.collecting) {
+              bool ok = meter.finish_calibration();
+              if (ok) {
+                // A different magnetic reference can change the cycle coordinate.
+                // Never apply the old volume factor to the new reference.
+                water.valid = false;
+                water.capturing = false;
+                id(saved_ft3_valid) = false;
+                volume_status_rtc = 0;
+                id(tx_water_total).publish_state(NAN);
+                id(tx_volume_factor).publish_state(NAN);
+                id(tx_volume_status).publish_state(0);
+                id(cal_c0)=meter.cal.center[0]; id(cal_c1)=meter.cal.center[1]; id(cal_c2)=meter.cal.center[2];
+                id(cal_r0)=meter.cal.radius[0]; id(cal_r1)=meter.cal.radius[1]; id(cal_r2)=meter.cal.radius[2];
+                id(cal_a)=meter.cal.axis_a; id(cal_b)=meter.cal.axis_b; id(cal_valid)=true;
+                if (!ulp_configure_meter(meter.cal, 0)) { id(ulp_ready) = false; ESP_LOGE("lp", "ULP calibration load failed"); }
+                if (!ulp_checkpoint_write()) ESP_LOGE("lp", "Calibration checkpoint failed");
+                calibration_status_rtc = 2;
+              }
+              else { calibration_status_rtc = -1; }
+              id(tx_cal_status).publish_state(calibration_status_rtc);
+            }
+sensor:
+  - platform: packet_transport
+    provider: water-meter-base
+    remote_id: requested_ft3_whole
+    id: remote_ft3_whole
+    internal: true
+    on_value:
+      then:
+        - lambda: id(tx_reading_whole_echo).publish_state(x);
+  - platform: packet_transport
+    provider: water-meter-base
+    remote_id: requested_ft3_hundredths
+    id: remote_ft3_hundredths
+    internal: true
+    on_value:
+      then:
+        - lambda: id(tx_reading_hundredths_echo).publish_state(x);
+  - platform: template
+    id: mag_x
+    internal: true
+    update_interval: never
+  - platform: template
+    id: mag_y
+    internal: true
+    update_interval: never
+  - platform: template
+    id: mag_z
+    internal: true
+    update_interval: never
+  - platform: template
+    id: tx_x
+    update_interval: never
+    lambda: return id(mag_x).state * 1000.0f;
+  - platform: template
+    id: tx_y
+    update_interval: never
+    lambda: return id(mag_y).state * 1000.0f;
+  - platform: template
+    id: tx_z
+    update_interval: never
+    lambda: return id(mag_z).state * 1000.0f;
+  - platform: template
+    id: tx_norm
+    update_interval: never
+    lambda: |-
+      return sqrtf(id(mag_x).state * id(mag_x).state + id(mag_y).state * id(mag_y).state + id(mag_z).state * id(mag_z).state) * 1000.0f;
+  - platform: template
+    id: tx_cycles
+    update_interval: never
+    lambda: |-
+      return meter.cal.valid ? meter.signed_cycles : NAN;
+  - platform: template
+    id: tx_cal_status
+    update_interval: never
+    lambda: |-
+      return calibration_status_rtc == 0 && meter.cal.valid ? 2 : calibration_status_rtc;
+  - platform: template
+    id: tx_samples
+    update_interval: never
+    lambda: return meter.samples;
+  - platform: template
+    id: battery_percent
+    update_interval: never
+    lambda: |-
+      const float v = id(battery_volts).state;
+      if (!std::isfinite(v) || v < 2.0f || v > 4.5f) return NAN;
+      const float volts[] = {3.3f,3.5f,3.6f,3.7f,3.75f,3.8f,3.85f,3.9f,4.0f,4.1f,4.2f};
+      const float pct[] = {0,5,10,20,30,40,50,60,75,90,100};
+      if (v <= volts[0]) return 0.0f;
+      for (int i=1; i<11; i++) if (v < volts[i]) return pct[i-1]+(pct[i]-pct[i-1])*(v-volts[i-1])/(volts[i]-volts[i-1]);
+      return 100.0f;
+  - platform: template
+    id: tx_development_status
+    update_interval: never
+    lambda: |-
+      if (!id(development_active)) return 0;
+      return id(sensor_wifi).is_connected() ? 2 : 1;
+  - platform: template
+    id: tx_water_total
+    update_interval: never
+    lambda: |-
+      return water.valid ? float(water.water_cubic_feet) : NAN;
+  - platform: template
+    id: tx_volume_factor
+    update_interval: never
+    lambda: |-
+      return water.valid ? float(water.cubic_feet_per_cycle) : NAN;
+  - platform: template
+    id: tx_volume_status
+    update_interval: never
+    lambda: return volume_status_rtc;
+  - platform: template
+    id: tx_reading_whole_echo
+    update_interval: never
+    lambda: return id(remote_ft3_whole).state;
+  - platform: template
+    id: tx_reading_hundredths_echo
+    update_interval: never
+    lambda: return id(remote_ft3_hundredths).state;
+  - platform: template
+    id: tx_capture_whole
+    update_interval: never
+    lambda: |-
+      return water.capturing ? float(floor(water.start_reading)) : NAN;
+  - platform: template
+    id: tx_capture_hundredths
+    update_interval: never
+    lambda: |-
+      return water.capturing ? float(lround((water.start_reading - floor(water.start_reading)) * 100.0)) : NAN;
+  - platform: template
+    id: tx_capture_cycle
+    update_interval: never
+    lambda: |-
+      return water.capturing ? float(water.start_cycle) : NAN;
+  - platform: template
+    id: tx_heartbeat
+    update_interval: never
+    lambda: return millis() / 1000.0f;
+  - platform: template
+    id: tx_ulp_health
+    update_interval: never
+    lambda: |-
+      return id(ulp_ready) && id(ulp_last_success_time) && uint32_t(millis() - id(ulp_last_success_time)) < 3000 ? 1 : 0;
+  - platform: template
+    id: tx_ulp_rejected
+    update_interval: never
+    lambda: |-
+      UlpCounterSnapshot s{};
+      return read_ulp_counter(ulp_meter_state(), s) ? float(s.rejected) : NAN;
+  - platform: template
+    id: tx_ulp_read_errors
+    update_interval: never
+    lambda: |-
+      UlpCounterSnapshot s{};
+      return read_ulp_counter(ulp_meter_state(), s) ? float(s.attempts - s.successes) : NAN;
+  - platform: template
+    id: tx_ulp_sample_rate
+    update_interval: never
+    lambda: |-
+      return retained_meter.measured_hz > 0 ? retained_meter.measured_hz : NAN;
+  # Raw divider voltage at the ADC pin; read only by send_report.
+  - platform: adc
+    id: battery_adc
+    internal: true
+    pin: GPIO1
+    attenuation: 12db
+    update_interval: never
+  # Reported battery voltage: median of the last ~5 minutes of per-wake samples.
+  - platform: template
+    id: battery_volts
+    update_interval: never
+    lambda: return battery_filter.reported;
+interval:
+  # While staying awake (development/calibration), keep reporting every 10 s.
+  - interval: 10s
+    then:
+      - if:
+          condition:
+            lambda: return id(report_sent_ms) && uint32_t(millis() - id(report_sent_ms)) >= 9500;
+          then:
+            - script.execute: send_report
+  # Screen: on only in development mode or while calibrating. Redraw at 10 Hz
+  # for the magnetic-calibration plot, otherwise twice a second.
+  - interval: 100ms
+    then:
+      - lambda: |-
+          const bool want = id(development_active) || meter.collecting || water.capturing;
+          if (want && !id(oled_display).is_on()) id(oled_display).turn_on();
+          else if (!want && id(oled_display).is_on()) id(oled_display).turn_off();
+          id(screen_tick)++;
+      - if:
+          condition:
+            lambda: return id(oled_display).is_on() && (meter.collecting || id(screen_tick) % 5 == 0);
+          then:
+            - component.update: oled_display
+  - interval: 10s
+    then:
+      - lambda: |-
+          UlpCounterSnapshot s{};
+          if (read_ulp_counter(ulp_meter_state(), s)) {
+            ulp_rate_update(s);
+            // Explains why the sensor is staying awake, if it is.
+            ESP_LOGD("lp", "awake: collecting=%d capturing=%d dev=%d cal_req=%d vol_req=%d dev_req=%d cal_valid=%d",
+                     meter.collecting, water.capturing, id(development_active),
+                     id(calibration_request).has_state() ? int(id(calibration_request).state) : -1,
+                     id(volume_request).has_state() ? int(id(volume_request).state) : -1,
+                     id(development_request).has_state() ? int(id(development_request).state) : -1,
+                     meter.cal.valid);
+            ESP_LOGI("lp", "raw=%ld,%ld,%ld uT mirror=%lu cal_n=%u plot_n=%u ready=%d",
+                     long(int32_t(s.raw[0]) - 131072) * 100 / 16384, long(int32_t(s.raw[1]) - 131072) * 100 / 16384,
+                     long(int32_t(s.raw[2]) - 131072) * 100 / 16384, (unsigned long)id(ulp_last_success_count),
+                     meter.samples, mag_plot.count, id(ulp_ready));
+            ESP_LOGI("lp", "samples=%lu errors=%lu rejected=%lu cycles=%.4f rate=%.2fHz",
+                     (unsigned long)s.successes, (unsigned long)(s.attempts - s.successes),
+                     (unsigned long)s.rejected, meter.signed_cycles,
+                     retained_meter.measured_hz);
+          }
+  - interval: 10ms
+    then:
+      - lambda: |-
+          if (!id(ulp_ready)) return;
+          UlpCounterSnapshot sample{};
+          if (!ulp_sync_meter(sample) || sample.successes == 0) return;
+          // The ULP is the counter; this only mirrors new samples for the
+          // display and magnetic-calibration capture. ESPHome's loop runs
+          // slower than 100 Hz, so this path sees only a subset of samples.
+          if (sample.successes == id(ulp_last_success_count)) return;
+          id(ulp_last_success_count) = sample.successes;
+          id(ulp_last_success_time) = millis();
+          float x = (float(int32_t(sample.raw[0]) - 131072) / 163840.0f);
+          float y = (float(int32_t(sample.raw[1]) - 131072) / 163840.0f);
+          float z = (float(int32_t(sample.raw[2]) - 131072) / 163840.0f);
+          id(mag_x).publish_state(x); id(mag_y).publish_state(y); id(mag_z).publish_state(z);
+          double counter = meter.signed_cycles;
+          meter.sample(x * 1000.0f, y * 1000.0f, z * 1000.0f);
+          meter.signed_cycles = counter;
+          if (meter.collecting) mag_plot.add(millis(), x * 1000.0f, y * 1000.0f, z * 1000.0f);
+  - interval: 1s
+    then:
+      - if:
+          condition:
+            lambda: |-
+              return id(report_sent_ms) && uint32_t(millis() - id(report_sent_ms)) > 2000 &&
+                     id(ulp_ready) && id(ulp_last_success_time) &&
+                     uint32_t(millis() - id(ulp_last_success_time)) < 3000 && meter.cal.valid && !meter.collecting &&
+                     !water.capturing && !id(development_active) &&
+                     !(id(calibration_request).has_state() && id(calibration_request).state && !id(calibration_inhibited)) &&
+                     !(id(volume_request).has_state() && id(volume_request).state && !id(volume_inhibited)) &&
+                     !(id(development_request).has_state() && id(development_request).state && !id(development_inhibited));
+          then:
+            - lambda: |-
+                ESP_LOGD("lp", "sleeping: dev_req=%d dev_inh=%d cal_req=%d cal_inh=%d vol_req=%d vol_inh=%d",
+                         id(development_request).has_state() ? int(id(development_request).state) : -1,
+                         id(development_inhibited),
+                         id(calibration_request).has_state() ? int(id(calibration_request).state) : -1,
+                         id(calibration_inhibited),
+                         id(volume_request).has_state() ? int(id(volume_request).state) : -1,
+                         id(volume_inhibited));
+                UlpCounterSnapshot sample{};
+                id(sleep_synced) = ulp_sync_meter(sample);
+                if (id(sleep_synced)) {
+                  ulp_rate_update(sample);
+                  // ~5 minutes at 100 Hz.
+                  if (uint32_t(sample.attempts - retained_meter.last_checkpoint_attempts) >= 30000) {
+                    if (ulp_checkpoint_write()) {
+                      retained_meter.last_checkpoint_attempts = sample.attempts;
+                      ESP_LOGI("lp", "Saved atomic count checkpoint");
+                    } else ESP_LOGE("lp", "Count checkpoint failed");
+                  }
+                  ulp_save_retained_meter();
+                } else {
+                  // Transient: the ULP was mid-update. Try again next second
+                  // rather than disabling the counter (which blocked sleep forever).
+                  ESP_LOGW("lp", "ULP snapshot busy; postponing sleep");
+                }
+            - if:
+                condition:
+                  lambda: return id(sleep_synced);
+                then:
+                  - lambda: id(oled_display).turn_off();
+                  - deep_sleep.enter:
+                      id: low_power_sleep
+                      sleep_duration: !lambda return ulp_next_sleep_ms();
+  - interval: 1s
+    then:
+      - lambda: |-
+          if (!id(volume_request).has_state()) return;
+          bool requested = id(volume_request).state;
+          if (!requested) id(volume_inhibited) = false;
+          const float whole = id(remote_ft3_whole).state;
+          const float hundredths = id(remote_ft3_hundredths).state;
+          const bool reading_valid = std::isfinite(whole) && std::isfinite(hundredths) &&
+              whole >= 0 && whole <= 10000000 && whole == floorf(whole) &&
+              hundredths >= 0 && hundredths <= 99 && hundredths == floorf(hundredths);
+          const double reading = double(whole) + double(hundredths) / 100.0;
+          if (!requested && !water.capturing) volume_armed = true;
+          if (requested && !id(volume_inhibited) && volume_armed && !water.capturing) {
+            volume_armed = false;
+            if (!meter.cal.valid || !reading_valid ||
+                !water.begin(reading, meter.signed_cycles)) {
+              volume_status_rtc = -1;
+            } else {
+              id(volume_started_ms) = millis();
+              volume_status_rtc = 1;
+              id(tx_capture_whole).publish_state(floor(water.start_reading));
+              id(tx_capture_hundredths).publish_state(lround((water.start_reading - floor(water.start_reading)) * 100.0));
+              id(tx_capture_cycle).publish_state(water.start_cycle);
+            }
+            id(tx_volume_status).publish_state(volume_status_rtc);
+          } else if (!requested && water.capturing) {
+            if (reading_valid && water.finish(reading, meter.signed_cycles)) {
+              if (!ulp_set_direction(water.direction)) { id(ulp_ready) = false; ESP_LOGE("lp", "ULP direction update failed"); }
+              if (!ulp_checkpoint_write()) ESP_LOGE("lp", "Volume checkpoint failed");
+              volume_status_rtc = 2;
+              id(saved_ft3_factor) = water.cubic_feet_per_cycle;
+              id(saved_ft3_total) = water.water_cubic_feet;
+              id(saved_ft3_high) = water.high_water_cycle;
+              id(saved_ft3_direction) = water.direction;
+              id(saved_ft3_valid) = water.valid;
+              id(tx_water_total).publish_state(water.water_cubic_feet);
+              id(tx_volume_factor).publish_state(water.cubic_feet_per_cycle);
+            } else {
+              water.capturing = false;
+              volume_status_rtc = -2;
+            }
+            id(tx_volume_status).publish_state(volume_status_rtc);
+          }
+  - interval: 2s
+    then:
+      - if:
+          condition:
+            lambda: return id(development_request).has_state() && id(development_request).state && !id(development_active) && !id(development_inhibited);
+          then:
+            - lambda: |-
+                id(development_started) = millis();
+                id(development_active) = true;
+                id(tx_development_status).publish_state(1);
+            - wifi.enable:
+      - lambda: |-
+          if (id(development_request).has_state() && !id(development_request).state) id(development_inhibited) = false;
+  - interval: 60s
+    then:
+      - lambda: |-
+          id(saved_cycles) = meter.signed_cycles;
+          if (water.valid) {
+            id(saved_ft3_factor) = water.cubic_feet_per_cycle;
+            id(saved_ft3_total) = water.water_cubic_feet;
+            id(saved_ft3_high) = water.high_water_cycle;
+            id(saved_ft3_direction) = water.direction;
+            id(saved_ft3_valid) = true;
+          }
+  - interval: 5s
+    then:
+      - if:
+          condition:
+            lambda: return id(development_active) && uint32_t(millis() - id(development_started)) > 1800000;
+          then:
+            - wifi.disable:
+            - lambda: |-
+                id(development_active) = false;
+                id(development_inhibited) = true;
+                id(tx_development_status).publish_state(0);
+      - lambda: |-
+          if (meter.collecting && millis() - id(calibration_started) >= 300000) {
+            meter.cancel_calibration();
+            id(calibration_inhibited) = true;
+            calibration_status_rtc = -2;
+            id(tx_cal_status).publish_state(-2);
+          }
+          if (water.capturing && uint32_t(millis() - id(volume_started_ms)) >= 1800000) {
+            water.capturing = false;
+            id(volume_inhibited) = true;
+            volume_status_rtc = -3;
+            id(tx_volume_status).publish_state(-3);
+          }
+script:
+  # Runs once per wake: publish every reported value so packet_transport sends
+  # them on its next loop, then keep the radio listening for the base's reply
+  # (the base answers each heartbeat) before the sleep check allows sleep.
+  - id: send_report
+    mode: single
+    then:
+      - lambda: |-
+          UlpCounterSnapshot sample{};
+          if (id(ulp_ready) && ulp_sync_meter(sample) && sample.successes) {
+            id(ulp_last_success_count) = sample.successes;
+            id(ulp_last_success_time) = millis();
+            id(mag_x).publish_state(float(int32_t(sample.raw[0]) - 131072) / 163840.0f);
+            id(mag_y).publish_state(float(int32_t(sample.raw[1]) - 131072) / 163840.0f);
+            id(mag_z).publish_state(float(int32_t(sample.raw[2]) - 131072) / 163840.0f);
+          }
+      - lambda: |-
+          // Sample before this wake's radio transmission. Median of three quick
+          // reads per wake; the divider ratio is 4.9.
+          const float a = id(battery_adc).sample(), b = id(battery_adc).sample(), c = id(battery_adc).sample();
+          const float v = median_of_3(a, b, c) * 4.9f;
+          if (battery_filter.add(v)) ESP_LOGI("battery", "median %.3f V over %u samples", battery_filter.reported, battery_filter.count);
+          else ESP_LOGD("battery", "sample %.3f V (reporting %.3f V)", v, battery_filter.reported);
+      - component.update: battery_volts
+      - component.update: battery_percent
+      - component.update: tx_x
+      - component.update: tx_y
+      - component.update: tx_z
+      - component.update: tx_norm
+      - component.update: tx_cycles
+      - component.update: tx_cal_status
+      - component.update: tx_samples
+      - component.update: tx_development_status
+      - component.update: tx_water_total
+      - component.update: tx_volume_status
+      - component.update: tx_reading_whole_echo
+      - component.update: tx_reading_hundredths_echo
+      - component.update: tx_volume_factor
+      - component.update: tx_capture_whole
+      - component.update: tx_capture_hundredths
+      - component.update: tx_capture_cycle
+      - component.update: tx_ulp_health
+      - component.update: tx_ulp_rejected
+      - component.update: tx_ulp_read_errors
+      - component.update: tx_ulp_sample_rate
+      - component.update: tx_heartbeat
+      - lambda: |-
+          ulp_note_report(id(timer_wake));
+          id(timer_wake) = false;
+          id(report_sent_ms) = millis();
+switch:
+  - platform: gpio
+    id: adc_enable
+    internal: true
+    restore_mode: ALWAYS_ON
+    pin:
+      number: GPIO37
+      inverted: false
+font:
+  - file: "/System/Library/Fonts/SFNSMono.ttf"
+    id: small
+    size: 9
+display:
+  - platform: ssd1306_i2c
+    id: oled_display
+    i2c_id: display_bus
+    model: SSD1306 128x64
+    reset_pin: GPIO21
+    address: 0x3C
+    # Redrawn only by the screen interval below, while development mode or a
+    # calibration is active; otherwise the panel stays off and is not written.
+    update_interval: never
+    lambda: |-
+      if (meter.collecting) {
+        // Magnetic calibration: X, Y and Z over the last second in one plot
+        // with a shared scale (newest at the right). X solid, Y dotted, Z dashed.
+        const uint32_t now = millis();
+        const int top = 11, height = 64 - top;
+        float lo = 1e30f, hi = -1e30f;
+        for (unsigned i = 0; i < mag_plot.count; ++i) {
+          const unsigned k = mag_plot.index(i);
+          if (now - mag_plot.t[k] > MagPlot::WINDOW_MS) break;
+          for (int a = 0; a < 3; ++a) { lo = fminf(lo, mag_plot.v[k][a]); hi = fmaxf(hi, mag_plot.v[k][a]); }
+        }
+        const bool have = hi >= lo;
+        const float span = have ? fmaxf(hi - lo, 2.0f) : 2.0f, base = have ? (hi + lo - span) * 0.5f : 0.0f;
+        it.printf(0, 0, id(small), "n=%u %.0fuT", meter.samples, span);
+        // Legend: letter followed by a short sample of its line style.
+        static const uint8_t patterns[3] = {0xFF, 0x55, 0x77};  // solid, dotted, dashed
+        static const char *const names[3] = {"X", "Y", "Z"};
+        for (int a = 0; a < 3; ++a) {
+          const int lx = 89 + a * 13;
+          it.print(lx, 0, id(small), names[a]);
+          for (int j = 0; j < 7; ++j) if (patterns[a] >> (j & 7) & 1) it.draw_pixel_at(lx + 6 + j, 5);
+        }
+        it.line(0, top - 1, 127, top - 1);
+        if (have) {
+          for (int a = 0; a < 3; ++a) {
+            int px_prev = -1, py_prev = 0;
+            unsigned step = 0;
+            for (unsigned i = 0; i < mag_plot.count; ++i) {
+              const unsigned k = mag_plot.index(i);
+              const uint32_t age = now - mag_plot.t[k];
+              if (age > MagPlot::WINDOW_MS) break;
+              const int px = 127 - int(age * 127U / MagPlot::WINDOW_MS);
+              const int py = 63 - int((mag_plot.v[k][a] - base) / span * float(height - 1) + 0.5f);
+              if (px_prev < 0) { px_prev = px; py_prev = py; }
+              // Patterned line from the previous point, continuing the dash phase.
+              const int dx = px - px_prev, dy = py - py_prev;
+              const int n = std::max(std::abs(dx), std::abs(dy));
+              for (int j = (i == 0 ? 0 : 1); j <= n; ++j, ++step) {
+                if (!(patterns[a] >> (step & 7) & 1)) continue;
+                const int x = n ? px_prev + dx * j / n : px, y = n ? py_prev + dy * j / n : py;
+                it.draw_pixel_at(x, y);
+              }
+              px_prev = px; py_prev = py;
+            }
+          }
+        }
+        return;
+      }
+      it.print(0, 0, id(small), "SENSOR DIAGNOSTIC");
+      it.printf(0, 13, id(small), "X %6.1f Y %6.1f", id(mag_x).state * 1000, id(mag_y).state * 1000);
+      it.printf(0, 26, id(small), "Z %6.1f uT", id(mag_z).state * 1000);
+      it.printf(0, 39, id(small), "Batt %.2f V", id(battery_volts).state);
+      if (id(development_active) && id(sensor_wifi).is_connected()) {
+        char address[64];
+        id(sensor_wifi).wifi_sta_ip_addresses()[0].str_to(address);
+        it.printf(0, 52, id(small), "%s", address);
+      } else {
+        it.printf(0, 52, id(small), "Cal %d N %.2f", calibration_status_rtc, meter.signed_cycles);
+      }

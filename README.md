@@ -1,0 +1,83 @@
+# LoRa water meter reader
+
+A battery-powered reader for mechanical water meters, similar in idea to a Flume. A magnetometer strapped to the meter watches the field of the magnet on the meter's nutating disc. The sensor counts disc movement, converts it to a cumulative water total, and reports over LoRa to a base station. The base bridges to Home Assistant over Wi-Fi and hosts the calibration and diagnostic page.
+
+**Status: prototype.** It runs on one Badger Recordall Model 40 meter. Accuracy and battery life are not yet validated. Do not rely on the total for billing or leak protection.
+
+## How it works
+
+- **Sensor:** a Heltec WiFi LoRa 32 V3 (ESP32-S3, SX1262, 128×64 OLED) with an MMC5983MA magnetometer on GPIO 3 (SDA) and GPIO 2 (SCL).
+  - The ESP32-S3's low-power RISC-V coprocessor (ULP) samples the magnetometer at about 100 Hz and tracks the disc's phase. It keeps counting while the main processor is in deep sleep.
+  - About every 10 seconds the main processor wakes and reports the cumulative count, water total, battery voltage and status to the base. It then listens briefly for commands and goes back to sleep.
+  - Totals and calibration are checkpointed to flash every few minutes. A power loss can lose the most recent few minutes of counting.
+  - The model 40 makes about 22.45 nutations per gallon, so 100 Hz sampling covers flows well past the meter's rating.
+- **Base station:** a Heltec Wireless Stick V1 (ESP32, SX1276, 64×32 OLED).
+  - It receives the sensor's reports and exposes them to Home Assistant through the native ESPHome API.
+  - Its web page controls magnetic calibration, volume calibration and the sensor's development mode.
+- **Link:** ESPHome `packet_transport` over LoRa at SF7, 125 kHz bandwidth, encrypted with a shared key. Both radios are set to 915 MHz; change the frequency to suit your region.
+- **Development mode:** turned on from the base. The sensor stays awake, shows diagnostics on its OLED and joins Wi-Fi for wireless firmware updates.
+  - If it can't join the configured network, after about 60 seconds it opens a hotspot called `WaterSensor`, password `devpass1`. Its web page is at http://192.168.4.1, user `admin` with the same password.
+  - Use this only on a trusted network: the web page and the base's page are not encrypted.
+
+## Getting started
+
+1. Copy `esphome/secrets.example.yaml` to `esphome/secrets.yaml` and fill in your Wi-Fi network, a LoRa key and a sensor OTA password. `secrets.yaml` is gitignored.
+2. Flash the base with ESPHome: `esphome run esphome/base.yaml`.
+3. Build and flash the sensor with `esphome/build-sensor.sh <serial port or IP>`. The script is required because ESP-IDF's ULP build fails on paths containing spaces. It builds in a temporary folder and leaves `esphome/firmware-sensor.ota.bin` for manual uploads.
+4. Mount the sensor on the meter and calibrate, following [instructions.md](instructions.md).
+
+[esphome/BRINGUP.md](esphome/BRINGUP.md) has bring-up notes, wireless update details and known limitations.
+
+## Files
+
+### Project documents
+
+| File | Purpose |
+| --- | --- |
+| `README.md` | This overview. |
+| `instructions.md` | User quickstart: wiring, connecting, and the magnetic and volume calibration steps. |
+| `ProjectDirectives.md` | Architecture and requirements for the project. |
+| `esphome/BRINGUP.md` | Bring-up notes, wireless updates, sampling rate and known limitations. |
+
+### ESPHome firmware (`esphome/`)
+
+| File | Purpose |
+| --- | --- |
+| `sensor.yaml` | Sensor firmware: ULP sampling, deep-sleep reporting cycle, LoRa reports and commands, calibration, battery reading, OLED and development mode. |
+| `base.yaml` | Base station firmware: LoRa receiver, web page, Home Assistant API and calibration controls. |
+| `build-sensor.sh` | Builds the sensor firmware outside the space-containing path and optionally uploads it. |
+| `secrets.example.yaml` | Template for the gitignored `secrets.yaml`. |
+| `ulp/meter_counter.c` | ULP program. Reads the magnetometer about 100 times a second and updates the shared counter. |
+| `ulp/shared_counter.h` | Counter state shared between the ULP and the main processor. |
+| `ulp/phase_tracker.h` | Fixed-point phase tracker that turns magnetic field samples into disc turns. |
+| `ulp_runtime.h` | Main-processor side of the ULP: loading, configuration, report timing, checkpoints and state kept across deep sleep. |
+| `ulp_counter_snapshot.h` | Consistent reads of the counter while the ULP may be writing it. |
+| `ulp_calibration.h` | Converts a magnetic calibration into the ULP tracker's parameters. |
+| `meter_algorithm.h` | Magnetic calibration fit and the main-processor reference meter tracker. |
+| `water_calibration.h` | Volume-per-turn calibration and cumulative total arithmetic. |
+| `meter_reading.h` | Parses meter readings in cubic feet without floating-point rounding. |
+| `battery_filter.h` | Median filter for battery voltage, which rejects samples disturbed by radio current. |
+| `mag_plot.h` | Sample buffer for the OLED's magnetometer plot during calibration. |
+| `tests/*.cpp` | Host unit tests for the headers above. Run each with `c++ -std=c++17 -I. -Iulp tests/<name>.cpp && ./a.out` from `esphome/`. |
+
+#### Bench-only experiments
+
+These were used to bring up the ULP and are not part of the deployed firmware. Flashing one replaces the sensor firmware; reflash `sensor.yaml` afterwards.
+
+| File | Purpose |
+| --- | --- |
+| `sensor-awake.yaml` | Earlier always-awake sensor firmware without the ULP. |
+| `sensor-ulp-probe.yaml`, `ulp-probe-header.h`, `ulp/probe.c` | First test of the ULP reading the magnetometer over RTC I²C. |
+| `sensor-ulp-counter-probe.yaml`, `ulp/counter_probe.c` | Test of the phase tracker running on the ULP. |
+| `sensor-ulp-integration-probe.yaml`, `ulp-integration-probe.h` | Test of the ULP counter running alongside deep sleep. |
+
+### Earlier Arduino demos
+
+These predate the ESPHome firmware and are kept for reference.
+
+| File | Purpose |
+| --- | --- |
+| `Sensor/Sensor.ino` | Arduino LoRa sensor demo: sends a test value and displays raw magnetometer readings. |
+| `BaseStation/BaseStation.ino` | Arduino LoRa base demo with a simple web page. |
+| `Sensor/protocol.h`, `BaseStation/protocol.h` | Packet format from the earlier ESP-NOW demo on different hardware. |
+| `HiAlex/HiAlex.ino` | OLED test sketch for a LOLIN32 board. |

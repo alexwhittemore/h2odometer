@@ -1,0 +1,45 @@
+# Bench-only alternative firmware. Do not flash without restoring sensor.yaml afterwards.
+esphome:
+  name: water-meter-ulp-probe
+  includes:
+    - ulp-probe-header.h
+  on_boot:
+    - priority: -100
+      then:
+        - lambda: |-
+            esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);
+            if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER) {
+              ESP_LOGI("ulp_probe", "WAKE attempts=%lu successes=%lu x=%lu y=%lu z=%lu error=%lu", (unsigned long) ulp_probe_attempts, (unsigned long) ulp_probe_success, (unsigned long) ulp_probe_x, (unsigned long) ulp_probe_y, (unsigned long) ulp_probe_z, (unsigned long) ulp_probe_last_error);
+              return;
+            }
+            auto cfg = ULP_RISCV_I2C_DEFAULT_CONFIG();
+            cfg.i2c_pin_cfg.sda_io_num = GPIO_NUM_3;
+            cfg.i2c_pin_cfg.scl_io_num = GPIO_NUM_2;
+            auto result = ulp_riscv_i2c_master_init(&cfg);
+            if (result != ESP_OK) {
+              ESP_LOGE("probe", "RTC I2C init failed: %d", result);
+              return;
+            }
+            ulp_riscv_i2c_master_set_slave_addr(0x30);
+            id(ulp_probe).load_and_run();
+esp32:
+  board: esp32-s3-devkitc-1
+  framework:
+    type: esp-idf
+logger:
+  hardware_uart: UART0
+  level: DEBUG
+esp32_ulp:
+  id: ulp_probe
+  sources:
+    - ulp/probe.c
+  wakeup_period: 100ms
+  run_on_boot: false
+deep_sleep:
+  run_duration: 3s
+  sleep_duration: 10s
+interval:
+  - interval: 2s
+    then:
+      - lambda: |-
+          ESP_LOGI("ulp_probe", "attempts=%lu successes=%lu x=%lu y=%lu z=%lu error=%lu", (unsigned long) ulp_probe_attempts, (unsigned long) ulp_probe_success, (unsigned long) ulp_probe_x, (unsigned long) ulp_probe_y, (unsigned long) ulp_probe_z, (unsigned long) ulp_probe_last_error);

@@ -1,0 +1,46 @@
+# Bench-only test; restore sensor.yaml afterward. Build in a path without spaces.
+esphome:
+  name: water-counter-test
+  includes:
+    - ulp-integration-probe.h
+    - ulp/phase_tracker.h
+    - ulp/shared_counter.h
+  on_boot:
+    - priority: -100
+      then:
+        - lambda: |-
+            esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);
+            if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER && counter_boot_cookie == 0x2145ad19U) {
+              auto *c = (volatile UlpCounterState *)&ulp_counter;
+              ESP_LOGI("counter", "wake seq=%lu attempts=%lu ok=%lu err=%lu x=%lu y=%lu z=%lu", (unsigned long)c->sequence, (unsigned long)c->attempts, (unsigned long)c->successes, (unsigned long)c->last_error, (unsigned long)c->raw[0], (unsigned long)c->raw[1], (unsigned long)c->raw[2]);
+              ESP_LOGI("counter", "count=%lld rejected=%lu", (long long)c->tracker.turns_q16, (unsigned long)c->tracker.rejected);
+              return;
+            }
+            auto cfg = ULP_RISCV_I2C_DEFAULT_CONFIG();
+            cfg.i2c_pin_cfg.sda_io_num = GPIO_NUM_3;
+            cfg.i2c_pin_cfg.scl_io_num = GPIO_NUM_2;
+            if (ulp_riscv_i2c_master_init(&cfg) != ESP_OK) return;
+            ulp_riscv_i2c_master_set_slave_addr(0x30);
+            ESP_LOGI("counter", "cold start ULP");
+            counter_boot_cookie = 0x2145ad19U;
+            id(ulp_probe).load_and_run();
+            auto *c = (volatile UlpCounterState *)&ulp_counter;
+            c->axis_a = 0; c->axis_b = 1;
+            c->tracker.center_a = 131072; c->tracker.center_b = 131072;
+            c->tracker.radius_a = 8000; c->tracker.radius_b = 8000;
+            c->enabled = 1;
+esp32:
+  board: esp32-s3-devkitc-1
+  framework:
+    type: esp-idf
+logger:
+  hardware_uart: UART0
+esp32_ulp:
+  id: ulp_probe
+  sources:
+    - ulp/meter_counter.c
+  wakeup_period: 100ms
+  run_on_boot: false
+deep_sleep:
+  run_duration: 3s
+  sleep_duration: 10s

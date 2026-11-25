@@ -1,0 +1,9 @@
+.arduino-data/
+.arduino-downloads/
+.arduino-user/
+build/
+m5stick-original-*.bin
+esphome/secrets.yaml
+esphome/.esphome/
+
+esphome/firmware-sensor.ota.bin

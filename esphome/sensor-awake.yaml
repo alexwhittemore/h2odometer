@@ -1,0 +1,527 @@
+esphome:
+  name: water-meter-sensor
+  friendly_name: Water Meter Sensor
+  includes:
+    - meter_algorithm.h
+    - water_calibration.h
+  on_boot:
+    - priority: 1100
+      then:
+        - lambda: |-
+            gpio_set_direction(GPIO_NUM_36, GPIO_MODE_OUTPUT);
+            gpio_set_level(GPIO_NUM_36, 0);
+    - priority: 790
+      then:
+        - output.turn_on: vext
+    - priority: -100
+      then:
+        - lambda: |-
+            meter.cal.center[0] = id(cal_c0); meter.cal.center[1] = id(cal_c1); meter.cal.center[2] = id(cal_c2);
+            meter.cal.radius[0] = id(cal_r0); meter.cal.radius[1] = id(cal_r1); meter.cal.radius[2] = id(cal_r2);
+            meter.cal.axis_a = id(cal_a); meter.cal.axis_b = id(cal_b); meter.cal.valid = id(cal_valid);
+            meter.signed_cycles = id(saved_cycles);
+            water.cubic_feet_per_cycle = id(saved_ft3_factor);
+            water.water_cubic_feet = id(saved_ft3_total);
+            water.high_water_cycle = id(saved_ft3_high);
+            water.direction = id(saved_ft3_direction);
+            water.valid = id(saved_ft3_valid);
+esp32:
+  board: esp32-s3-devkitc-1
+  framework:
+    type: esp-idf
+globals:
+  - id: cal_c0
+    type: float
+    restore_value: true
+    initial_value: "0"
+  - id: cal_c1
+    type: float
+    restore_value: true
+    initial_value: "0"
+  - id: cal_c2
+    type: float
+    restore_value: true
+    initial_value: "0"
+  - id: cal_r0
+    type: float
+    restore_value: true
+    initial_value: "0"
+  - id: cal_r1
+    type: float
+    restore_value: true
+    initial_value: "0"
+  - id: cal_r2
+    type: float
+    restore_value: true
+    initial_value: "0"
+  - id: cal_a
+    type: int
+    restore_value: true
+    initial_value: "0"
+  - id: cal_b
+    type: int
+    restore_value: true
+    initial_value: "0"
+  - id: cal_valid
+    type: bool
+    restore_value: true
+    initial_value: "0"
+  - id: saved_ft3_factor
+    type: double
+    restore_value: true
+    initial_value: "0"
+  - id: saved_ft3_total
+    type: double
+    restore_value: true
+    initial_value: "0"
+  - id: saved_ft3_high
+    type: double
+    restore_value: true
+    initial_value: "0"
+  - id: saved_ft3_direction
+    type: int
+    restore_value: true
+    initial_value: "0"
+  - id: saved_ft3_valid
+    type: bool
+    restore_value: true
+    initial_value: "0"
+  - id: volume_status
+    type: int
+    initial_value: "0"
+  - id: volume_armed
+    type: bool
+    initial_value: "false"
+  - id: volume_started_ms
+    type: uint32_t
+    initial_value: "0"
+  - id: saved_cycles
+    type: double
+    restore_value: true
+    initial_value: "0.0"
+  - id: calibration_status
+    type: int
+    initial_value: "0"
+  - id: development_started
+    type: uint32_t
+    initial_value: "0"
+  - id: development_inhibited
+    type: bool
+    initial_value: "false"
+  - id: development_active
+    type: bool
+    initial_value: "false"
+  - id: calibration_started
+    type: uint32_t
+    initial_value: "0"
+preferences:
+  flash_write_interval: 60s
+logger:
+  hardware_uart: UART0
+  level: DEBUG
+wifi:
+  id: sensor_wifi
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  enable_on_boot: false
+  reboot_timeout: 0s
+  ap:
+    ssid: "WaterSensor"
+    password: "devpass1"
+    ap_timeout: 60s
+captive_portal:
+web_server:
+  port: 80
+  auth:
+    username: admin
+    password: "devpass1"
+ota:
+  - platform: esphome
+    password: !secret sensor_ota_password
+    on_begin:
+      - lambda: id(development_started) = millis();
+    on_progress:
+      - lambda: id(development_started) = millis();
+  - platform: web_server
+    on_begin:
+      - lambda: id(development_started) = millis();
+    on_progress:
+      - lambda: id(development_started) = millis();
+spi:
+  clk_pin: GPIO9
+  mosi_pin: GPIO10
+  miso_pin: GPIO11
+i2c:
+  - id: magnet_bus
+    sda: GPIO3
+    scl: GPIO2
+    scan: false
+    frequency: 400kHz
+  - id: display_bus
+    sda: GPIO17
+    scl: GPIO18
+    scan: false
+    frequency: 400kHz
+output:
+  - platform: gpio
+    id: vext
+    pin:
+      number: GPIO36
+      inverted: true
+sx126x:
+  id: lora
+  dio1_pin: GPIO14
+  cs_pin: GPIO8
+  busy_pin: GPIO13
+  rst_pin: GPIO12
+  pa_power: 2
+  bandwidth: 125_0kHz
+  crc_enable: true
+  frequency: 915MHz
+  modulation: LORA
+  hw_version: sx1262
+  rf_switch: true
+  spreading_factor: 7
+  coding_rate: CR_4_5
+  tcxo_voltage: 1_8V
+packet_transport:
+  platform: sx126x
+  sx126x_id: lora
+  update_interval: 10s
+  encryption: !secret lora_key
+  providers:
+    - name: water-meter-base
+      encryption: !secret lora_key
+  sensors:
+    - tx_x
+    - tx_y
+    - tx_z
+    - tx_norm
+    - battery_volts
+    - tx_cycles
+    - tx_cal_status
+    - tx_samples
+    - battery_percent
+    - tx_development_status
+    - tx_water_total
+    - tx_volume_status
+    - tx_reading_whole_echo
+    - tx_reading_hundredths_echo
+    - tx_volume_factor
+    - tx_capture_whole
+    - tx_capture_hundredths
+    - tx_capture_cycle
+    - tx_heartbeat
+binary_sensor:
+  - platform: packet_transport
+    provider: water-meter-base
+    remote_id: requested_volume_capture
+    id: volume_request
+    internal: true
+  - platform: packet_transport
+    provider: water-meter-base
+    remote_id: requested_development
+    id: development_request
+    internal: true
+    on_state:
+      then:
+        - if:
+            condition:
+              lambda: return x && !id(development_active) && !id(development_inhibited);
+            then:
+              - lambda: |-
+                  id(development_started) = millis();
+                  id(development_active) = true;
+                  id(tx_development_status).publish_state(1);
+              - wifi.enable:
+            else:
+              - if:
+                  condition:
+                    lambda: return !x && id(development_active);
+                  then:
+                    - wifi.disable:
+                    - lambda: |-
+                        id(development_active) = false;
+                        id(tx_development_status).publish_state(0);
+  - platform: packet_transport
+    provider: water-meter-base
+    remote_id: requested_calibration
+    id: calibration_request
+    internal: true
+    on_state:
+      then:
+        - lambda: |-
+            if (x && !meter.collecting) {
+              meter.start_calibration();
+              id(calibration_started) = millis();
+              id(calibration_status) = 1;
+              id(tx_cal_status).publish_state(1);
+            } else if (!x && meter.collecting) {
+              bool ok = meter.finish_calibration();
+              if (ok) {
+                // A different magnetic reference can change the cycle coordinate.
+                // Never apply the old volume factor to the new reference.
+                water.valid = false;
+                water.capturing = false;
+                id(saved_ft3_valid) = false;
+                id(volume_status) = 0;
+                id(tx_water_total).publish_state(NAN);
+                id(tx_volume_factor).publish_state(NAN);
+                id(tx_volume_status).publish_state(0);
+                id(cal_c0)=meter.cal.center[0]; id(cal_c1)=meter.cal.center[1]; id(cal_c2)=meter.cal.center[2];
+                id(cal_r0)=meter.cal.radius[0]; id(cal_r1)=meter.cal.radius[1]; id(cal_r2)=meter.cal.radius[2];
+                id(cal_a)=meter.cal.axis_a; id(cal_b)=meter.cal.axis_b; id(cal_valid)=true;
+                id(calibration_status) = 2;
+              }
+              else { id(calibration_status) = -1; }
+              id(tx_cal_status).publish_state(id(calibration_status));
+            }
+sensor:
+  - platform: packet_transport
+    provider: water-meter-base
+    remote_id: requested_ft3_whole
+    id: remote_ft3_whole
+    internal: true
+    on_value:
+      then:
+        - lambda: id(tx_reading_whole_echo).publish_state(x);
+  - platform: packet_transport
+    provider: water-meter-base
+    remote_id: requested_ft3_hundredths
+    id: remote_ft3_hundredths
+    internal: true
+    on_value:
+      then:
+        - lambda: id(tx_reading_hundredths_echo).publish_state(x);
+  - platform: mmc5983
+    i2c_id: magnet_bus
+    update_interval: 100ms
+    field_strength_x:
+      id: mag_x
+      internal: true
+    field_strength_y:
+      id: mag_y
+      internal: true
+    field_strength_z:
+      id: mag_z
+      internal: true
+      on_value:
+        then:
+          - lambda: |-
+              if (meter.sample(id(mag_x).state * 1000.0f, id(mag_y).state * 1000.0f, x * 1000.0f)) {
+                water.observe(meter.signed_cycles);
+              }
+  - platform: template
+    id: tx_x
+    update_interval: 10s
+    lambda: return id(mag_x).state * 1000.0f;
+  - platform: template
+    id: tx_y
+    update_interval: 10s
+    lambda: return id(mag_y).state * 1000.0f;
+  - platform: template
+    id: tx_z
+    update_interval: 10s
+    lambda: return id(mag_z).state * 1000.0f;
+  - platform: template
+    id: tx_norm
+    update_interval: 10s
+    lambda: |-
+      return sqrtf(id(mag_x).state * id(mag_x).state + id(mag_y).state * id(mag_y).state + id(mag_z).state * id(mag_z).state) * 1000.0f;
+  - platform: template
+    id: tx_cycles
+    update_interval: 10s
+    lambda: |-
+      return meter.cal.valid ? meter.signed_cycles : NAN;
+  - platform: template
+    id: tx_cal_status
+    update_interval: 10s
+    lambda: |-
+      return id(calibration_status) == 0 && meter.cal.valid ? 2 : id(calibration_status);
+  - platform: template
+    id: tx_samples
+    update_interval: 10s
+    lambda: return meter.samples;
+  - platform: template
+    id: battery_percent
+    update_interval: 10s
+    lambda: |-
+      const float v = id(battery_volts).state;
+      if (!std::isfinite(v) || v < 2.0f || v > 4.5f) return NAN;
+      const float volts[] = {3.3f,3.5f,3.6f,3.7f,3.75f,3.8f,3.85f,3.9f,4.0f,4.1f,4.2f};
+      const float pct[] = {0,5,10,20,30,40,50,60,75,90,100};
+      if (v <= volts[0]) return 0.0f;
+      for (int i=1; i<11; i++) if (v < volts[i]) return pct[i-1]+(pct[i]-pct[i-1])*(v-volts[i-1])/(volts[i]-volts[i-1]);
+      return 100.0f;
+  - platform: template
+    id: tx_development_status
+    update_interval: 10s
+    lambda: |-
+      if (!id(development_active)) return 0;
+      return id(sensor_wifi).is_connected() ? 2 : 1;
+  - platform: template
+    id: tx_water_total
+    update_interval: 10s
+    lambda: |-
+      return water.valid ? float(water.water_cubic_feet) : NAN;
+  - platform: template
+    id: tx_volume_factor
+    update_interval: 10s
+    lambda: |-
+      return water.valid ? float(water.cubic_feet_per_cycle) : NAN;
+  - platform: template
+    id: tx_volume_status
+    update_interval: 10s
+    lambda: return id(volume_status);
+  - platform: template
+    id: tx_reading_whole_echo
+    update_interval: 10s
+    lambda: return id(remote_ft3_whole).state;
+  - platform: template
+    id: tx_reading_hundredths_echo
+    update_interval: 10s
+    lambda: return id(remote_ft3_hundredths).state;
+  - platform: template
+    id: tx_capture_whole
+    update_interval: 10s
+    lambda: |-
+      return water.capturing ? float(floor(water.start_reading)) : NAN;
+  - platform: template
+    id: tx_capture_hundredths
+    update_interval: 10s
+    lambda: |-
+      return water.capturing ? float(lround((water.start_reading - floor(water.start_reading)) * 100.0)) : NAN;
+  - platform: template
+    id: tx_capture_cycle
+    update_interval: 10s
+    lambda: |-
+      return water.capturing ? float(water.start_cycle) : NAN;
+  - platform: template
+    id: tx_heartbeat
+    update_interval: 10s
+    lambda: return millis() / 1000.0f;
+  - platform: adc
+    id: battery_volts
+    pin: GPIO1
+    attenuation: 12db
+    update_interval: 10s
+    filters:
+      - multiply: 4.9
+    on_raw_value:
+      - logger.log:
+          format: "Battery ADC: %.3f V"
+          args: [x]
+interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          if (!id(volume_request).has_state()) return;
+          bool requested = id(volume_request).state;
+          const float whole = id(remote_ft3_whole).state;
+          const float hundredths = id(remote_ft3_hundredths).state;
+          const bool reading_valid = std::isfinite(whole) && std::isfinite(hundredths) &&
+              whole >= 0 && whole <= 10000000 && whole == floorf(whole) &&
+              hundredths >= 0 && hundredths <= 99 && hundredths == floorf(hundredths);
+          const double reading = double(whole) + double(hundredths) / 100.0;
+          if (!requested && !water.capturing) id(volume_armed) = true;
+          if (requested && id(volume_armed) && !water.capturing) {
+            id(volume_armed) = false;
+            if (!meter.cal.valid || !reading_valid ||
+                !water.begin(reading, meter.signed_cycles)) {
+              id(volume_status) = -1;
+            } else {
+              id(volume_started_ms) = millis();
+              id(volume_status) = 1;
+              id(tx_capture_whole).publish_state(floor(water.start_reading));
+              id(tx_capture_hundredths).publish_state(lround((water.start_reading - floor(water.start_reading)) * 100.0));
+              id(tx_capture_cycle).publish_state(water.start_cycle);
+            }
+            id(tx_volume_status).publish_state(id(volume_status));
+          } else if (!requested && water.capturing) {
+            if (reading_valid && water.finish(reading, meter.signed_cycles)) {
+              id(volume_status) = 2;
+              id(saved_ft3_factor) = water.cubic_feet_per_cycle;
+              id(saved_ft3_total) = water.water_cubic_feet;
+              id(saved_ft3_high) = water.high_water_cycle;
+              id(saved_ft3_direction) = water.direction;
+              id(saved_ft3_valid) = water.valid;
+              id(tx_water_total).publish_state(water.water_cubic_feet);
+              id(tx_volume_factor).publish_state(water.cubic_feet_per_cycle);
+            } else {
+              water.capturing = false;
+              id(volume_status) = -2;
+            }
+            id(tx_volume_status).publish_state(id(volume_status));
+          }
+  - interval: 2s
+    then:
+      - if:
+          condition:
+            lambda: return id(development_request).has_state() && id(development_request).state && !id(development_active) && !id(development_inhibited);
+          then:
+            - lambda: |-
+                id(development_started) = millis();
+                id(development_active) = true;
+                id(tx_development_status).publish_state(1);
+            - wifi.enable:
+      - lambda: |-
+          if (id(development_request).has_state() && !id(development_request).state) id(development_inhibited) = false;
+  - interval: 60s
+    then:
+      - lambda: |-
+          id(saved_cycles) = meter.signed_cycles;
+          if (water.valid) {
+            id(saved_ft3_factor) = water.cubic_feet_per_cycle;
+            id(saved_ft3_total) = water.water_cubic_feet;
+            id(saved_ft3_high) = water.high_water_cycle;
+            id(saved_ft3_direction) = water.direction;
+            id(saved_ft3_valid) = true;
+          }
+  - interval: 5s
+    then:
+      - if:
+          condition:
+            lambda: return id(development_active) && uint32_t(millis() - id(development_started)) > 1800000;
+          then:
+            - wifi.disable:
+            - lambda: |-
+                id(development_active) = false;
+                id(development_inhibited) = true;
+                id(tx_development_status).publish_state(0);
+      - lambda: |-
+          if (meter.collecting && millis() - id(calibration_started) >= 300000) {
+            meter.cancel_calibration();
+            id(calibration_status) = -2;
+            id(tx_cal_status).publish_state(-2);
+          }
+switch:
+  - platform: gpio
+    id: adc_enable
+    internal: true
+    restore_mode: ALWAYS_ON
+    pin:
+      number: GPIO37
+      inverted: false
+font:
+  - file: "/System/Library/Fonts/SFNSMono.ttf"
+    id: small
+    size: 9
+display:
+  - platform: ssd1306_i2c
+    i2c_id: display_bus
+    model: SSD1306 128x64
+    reset_pin: GPIO21
+    address: 0x3C
+    update_interval: 500ms
+    lambda: |-
+      it.print(0, 0, id(small), "SENSOR DIAGNOSTIC");
+      it.printf(0, 13, id(small), "X %6.1f Y %6.1f", id(mag_x).state * 1000, id(mag_y).state * 1000);
+      it.printf(0, 26, id(small), "Z %6.1f uT", id(mag_z).state * 1000);
+      it.printf(0, 39, id(small), "Batt %.2f V", id(battery_volts).state);
+      if (id(development_active) && id(sensor_wifi).is_connected()) {
+        char address[64];
+        id(sensor_wifi).wifi_sta_ip_addresses()[0].str_to(address);
+        it.printf(0, 52, id(small), "%s", address);
+      } else {
+        it.printf(0, 52, id(small), "Cal %d N %.2f", id(calibration_status), meter.signed_cycles);
+      }
