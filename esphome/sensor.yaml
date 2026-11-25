@@ -289,6 +289,7 @@ packet_transport:
     - tx_volume_status
     - tx_reading_ack
     - tx_volume_factor
+    - tx_flow_rate
     - tx_ulp_health
     - tx_ulp_rejected
     - tx_ulp_read_errors
@@ -452,6 +453,12 @@ sensor:
     # Result of the last meter reading (WaterCalibration::Status); stored with
     # the calibration, so it survives restarts.
     lambda: return water.status;
+  # Average flow (gal/min) since the previous report, from the disc's movement.
+  - platform: template
+    id: tx_flow_rate
+    update_interval: never
+    lambda: |-
+      return meter.cal.valid ? report_flow_gpm : NAN;
   # Id of the last meter-reading request processed, so the base can stop
   # resending it.
   - platform: template
@@ -741,6 +748,7 @@ script:
       - component.update: tx_volume_status
       - component.update: tx_reading_ack
       - component.update: tx_volume_factor
+      - component.update: tx_flow_rate
       - component.update: tx_ulp_health
       - component.update: tx_ulp_rejected
       - component.update: tx_ulp_read_errors

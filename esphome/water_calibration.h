@@ -144,3 +144,14 @@ struct WaterCalibration {
   }
 };
 static WaterCalibration water;
+
+static constexpr double GALLONS_PER_CUBIC_FOOT = 7.48052;
+// Average flow over a report interval from the disc's net movement (so
+// readings that realign the total don't register as flow). Forward motion
+// only once the direction is known; either way while it is not.
+inline double flow_gallons_per_minute(double cycles_moved, int32_t direction, double cubic_feet_per_cycle,
+                                      double seconds) {
+  if (!std::isfinite(cycles_moved) || !(seconds > 0)) return NAN;
+  const double forward = direction ? std::fmax(0.0, cycles_moved * direction) : std::fabs(cycles_moved);
+  return forward * cubic_feet_per_cycle * GALLONS_PER_CUBIC_FOOT * 60.0 / seconds;
+}

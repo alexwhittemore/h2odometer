@@ -83,5 +83,12 @@ int main() {
   W big;
   assert(big.apply_reading(9999999.999, 0.0, false, false) == W::BASELINE);
   assert(big.water_cubic_feet == 9999999.999);
+
+  // Flow: 45 cycles at 0.00297 ft3/cycle in 10 s = 0.13365 ft3 -> ~6 gal/min.
+  assert(near(flow_gallons_per_minute(-45.0, -1, 0.00297, 10.0), 45 * 0.00297 * 7.48052 * 6.0));
+  assert(flow_gallons_per_minute(5.0, -1, 0.00297, 10.0) == 0.0);  // backwards
+  assert(near(flow_gallons_per_minute(-45.0, 0, 0.00297, 10.0), flow_gallons_per_minute(45.0, 1, 0.00297, 10.0)));
+  assert(std::isnan(flow_gallons_per_minute(1.0, 1, 0.003, 0.0)));
+  assert(std::isnan(flow_gallons_per_minute(NAN, 1, 0.003, 10.0)));
   return 0;
 }

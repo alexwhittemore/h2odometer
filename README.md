@@ -8,7 +8,7 @@ A battery-powered reader for mechanical water meters, similar in idea to a Flume
 
 - **Sensor:** a Heltec WiFi LoRa 32 V3 (ESP32-S3, SX1262, 128×64 OLED) with an MMC5983MA magnetometer on GPIO 3 (SDA) and GPIO 2 (SCL).
   - The ESP32-S3's low-power RISC-V coprocessor (ULP) samples the magnetometer at about 100 Hz and tracks the disc's phase. It keeps counting while the main processor is in deep sleep.
-  - About every 10 seconds the main processor wakes and reports the cumulative count, water total, battery voltage and status to the base. It then listens briefly for commands and goes back to sleep.
+  - About every 10 seconds the main processor wakes and reports the cumulative count, water total, flow rate, battery voltage and status to the base. It then listens briefly for commands and goes back to sleep.
   - Totals and calibration are checkpointed to flash every few minutes. A power loss can lose the most recent few minutes of counting.
   - The model 40 makes about 22.45 nutations per gallon, so 100 Hz sampling covers flows well past the meter's rating.
 - **Base station:** a Heltec Wireless Stick V1 (ESP32, SX1276, 64×32 OLED).

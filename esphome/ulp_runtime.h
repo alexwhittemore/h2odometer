@@ -32,11 +32,20 @@ RTC_DATA_ATTR UlpRetainedMeter retained_meter;
 // Cycle position at the last two reports (~10 s apart), to tell whether water
 // is flowing when a meter reading arrives. NaN after a restart.
 RTC_DATA_ATTR double report_cycles_last = NAN, report_cycles_previous = NAN;
+RTC_DATA_ATTR uint64_t report_cycles_rtc_us = 0;
+// Average flow since the previous report (gal/min); NaN until two reports.
+RTC_DATA_ATTR float report_flow_gpm = NAN;
 // More than this many cycles between reports counts as flowing (~0.07 gpm).
 static constexpr double FLOWING_CYCLES = 0.5;
 inline void note_report_cycles(double cycles) {
+  const uint64_t now = esp_rtc_get_time_us();
+  report_flow_gpm = std::isfinite(report_cycles_last) && report_cycles_rtc_us
+      ? float(flow_gallons_per_minute(cycles - report_cycles_last, water.direction, water.cubic_feet_per_cycle,
+                                      double(now - report_cycles_rtc_us) / 1e6))
+      : NAN;
   report_cycles_previous = report_cycles_last;
   report_cycles_last = cycles;
+  report_cycles_rtc_us = now;
 }
 inline bool water_flowing(double cycles) {
   return std::isfinite(report_cycles_previous) && std::fabs(cycles - report_cycles_previous) > FLOWING_CYCLES;

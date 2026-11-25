@@ -209,6 +209,15 @@ sensor:
   - platform: packet_transport
     provider: water-meter-sensor
     internal: false
+    remote_id: tx_flow_rate
+    name: Water Flow Rate
+    unit_of_measurement: "gal/min"
+    device_class: volume_flow_rate
+    state_class: measurement
+    accuracy_decimals: 2
+  - platform: packet_transport
+    provider: water-meter-sensor
+    internal: false
     remote_id: tx_volume_factor
     name: Calibration Cubic Feet Per Cycle
     unit_of_measurement: "ft³"
