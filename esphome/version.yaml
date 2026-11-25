@@ -1,0 +1,7 @@
+# Firmware version shared by sensor.yaml and base.yaml.
+# Bump the patch (0.0.1) for small tweaks and the minor (0.1.0) for larger
+# features, in the same commit as the change. The build scripts pass the git
+# commit as git_commit ("-dirty" if esphome/ has uncommitted changes).
+substitutions:
+  firmware_version: "0.1.1"
+  git_commit: "unknown"

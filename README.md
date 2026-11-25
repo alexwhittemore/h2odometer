@@ -22,11 +22,17 @@ A battery-powered reader for mechanical water meters, similar in idea to a Flume
 ## Getting started
 
 1. Copy `esphome/secrets.example.yaml` to `esphome/secrets.yaml` and fill in your Wi-Fi network, a LoRa key and a sensor OTA password. `secrets.yaml` is gitignored.
-2. Flash the base with ESPHome: `esphome run esphome/base.yaml`.
+2. Build and flash the base with `esphome/build-base.sh <serial port or IP>`.
 3. Build and flash the sensor with `esphome/build-sensor.sh <serial port or IP>`. The script is required because ESP-IDF's ULP build fails on paths containing spaces. It builds in a temporary folder and leaves `esphome/firmware-sensor.ota.bin` for manual uploads.
 4. Mount the sensor on the meter and calibrate, following [instructions.md](instructions.md).
 
 [esphome/BRINGUP.md](esphome/BRINGUP.md) has bring-up notes, wireless update details and known limitations.
+
+## Versioning
+
+Both firmwares share the version in `esphome/version.yaml`, starting at 0.1.1. Bump the patch (0.0.1) for small tweaks and the minor (0.1.0) for larger features, in the same commit as the change. Commit before building: the build scripts stamp the firmware with the short git commit, marked `-dirty` if `esphome/` had uncommitted changes.
+
+The version and commit appear in the boot log, at the top of the sensor's diagnostic screen, and on the base page as **Base Firmware Version** and **Sensor Firmware Version**. The sensor sends its version after each restart and then every 30 reports (about 5 minutes), so the base can show `unknown` for a few minutes after the base restarts.
 
 ## Files
 
@@ -46,6 +52,9 @@ A battery-powered reader for mechanical water meters, similar in idea to a Flume
 | `sensor.yaml` | Sensor firmware: ULP sampling, deep-sleep reporting cycle, LoRa reports and commands, calibration, battery reading, OLED and development mode. |
 | `base.yaml` | Base station firmware: LoRa receiver, web page, Home Assistant API and calibration controls. |
 | `build-sensor.sh` | Builds the sensor firmware outside the space-containing path and optionally uploads it. |
+| `build-base.sh` | Builds the base firmware and optionally uploads it. |
+| `git-commit.sh` | Shared by the build scripts: the short commit stamped into the firmware. |
+| `version.yaml` | Firmware version number, shared by both devices. |
 | `secrets.example.yaml` | Template for the gitignored `secrets.yaml`. |
 | `ulp/meter_counter.c` | ULP program. Reads the magnetometer about 100 times a second and updates the shared counter. |
 | `ulp/shared_counter.h` | Counter state shared between the ULP and the main processor. |
@@ -57,6 +66,7 @@ A battery-powered reader for mechanical water meters, similar in idea to a Flume
 | `water_calibration.h` | Volume-per-turn calibration and cumulative total arithmetic. |
 | `meter_reading.h` | Parses meter readings in cubic feet without floating-point rounding. |
 | `battery_filter.h` | Median filter for battery voltage, which rejects samples disturbed by radio current. |
+| `firmware_version.h` | Encodes the sensor's version and commit for LoRa and formats them on the base. |
 | `mag_plot.h` | Sample buffer for the OLED's magnetometer plot during calibration. |
 | `tests/*.cpp` | Host unit tests for the headers above. Run each with `c++ -std=c++17 -I. -Iulp tests/<name>.cpp && ./a.out` from `esphome/`. |
 

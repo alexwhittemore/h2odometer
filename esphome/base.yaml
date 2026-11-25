@@ -1,8 +1,14 @@
+packages:
+  version: !include version.yaml
 esphome:
   name: water-meter-base
   friendly_name: Water Meter Base
+  project:
+    name: lora-water-meter.base
+    version: "${firmware_version}"
   includes:
     - meter_reading.h
+    - firmware_version.h
 esp32:
   board: heltec_wireless_stick
   framework:
@@ -153,6 +159,16 @@ sensor:
     remote_id: tx_ulp_rejected
     name: Sensor Low Power Rejected Samples
     accuracy_decimals: 0
+  # Sensor firmware identity, encoded as in firmware_version.h.
+  - platform: packet_transport
+    provider: water-meter-sensor
+    id: tx_fw_version
+  - platform: packet_transport
+    provider: water-meter-sensor
+    id: tx_fw_commit_high
+  - platform: packet_transport
+    provider: water-meter-sensor
+    id: tx_fw_commit_low
   - platform: packet_transport
     provider: water-meter-sensor
     internal: false
@@ -286,3 +302,18 @@ binary_sensor:
     name: Sensor Link Fresh
     device_class: connectivity
     lambda: return id(has_sensor_seen) && uint32_t(millis() - id(last_sensor_seen)) < 45000;
+text_sensor:
+  - platform: template
+    name: Base Firmware Version
+    entity_category: diagnostic
+    update_interval: never
+    lambda: return {"${firmware_version} (${git_commit})"};
+  # Sent by the sensor after each restart and then every ~5 minutes.
+  - platform: template
+    name: Sensor Firmware Version
+    entity_category: diagnostic
+    update_interval: 10s
+    lambda: |-
+      char text[48];
+      firmware_describe(id(tx_fw_version).state, id(tx_fw_commit_high).state, id(tx_fw_commit_low).state, text, sizeof text);
+      return {text};

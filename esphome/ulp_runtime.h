@@ -36,6 +36,10 @@ RTC_DATA_ATTR UlpRetainedMeter retained_meter;
 RTC_DATA_ATTR bool volume_armed = false;
 // Battery samples survive deep sleep; reset on cold boot (see sensor.yaml).
 RTC_DATA_ATTR BatteryFilter battery_filter;
+// Reports until the firmware version is sent again; 0 after a restart.
+RTC_DATA_ATTR uint8_t version_report_countdown = 0;
+// Milliseconds after boot before the battery divider is read.
+static constexpr uint32_t BATTERY_SETTLE_MS = 100;
 // Last calibration results, reported to the base on every wake until replaced.
 RTC_DATA_ATTR int volume_status_rtc = 0;
 RTC_DATA_ATTR int calibration_status_rtc = 0;

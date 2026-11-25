@@ -1,8 +1,14 @@
 # Experimental low-power firmware; physical meter accuracy remains unvalidated.
+packages:
+  version: !include version.yaml
 esphome:
   name: water-meter-sensor
   friendly_name: Water Meter Sensor
+  project:
+    name: lora-water-meter.sensor
+    version: "${firmware_version}"
   includes:
+    - firmware_version.h
     - meter_algorithm.h
     - water_calibration.h
     - ulp/phase_tracker.h
@@ -18,6 +24,11 @@ esphome:
         - lambda: |-
             gpio_set_direction(GPIO_NUM_36, GPIO_MODE_OUTPUT);
             gpio_set_level(GPIO_NUM_36, 0);
+            // Battery divider enable (also held on by adc_enable). Switch it on
+            // as early as possible so it has settled before the battery read.
+            gpio_set_direction(GPIO_NUM_37, GPIO_MODE_OUTPUT);
+            gpio_set_level(GPIO_NUM_37, 1);
+            ESP_LOGI("version", "firmware ${firmware_version} (${git_commit})");
     - priority: 790
       then:
         - output.turn_on: vext
@@ -317,6 +328,9 @@ packet_transport:
     - tx_ulp_rejected
     - tx_ulp_read_errors
     - tx_ulp_sample_rate
+    - tx_fw_version
+    - tx_fw_commit_high
+    - tx_fw_commit_low
     # Keep last: packets go out in this order, and the base answers the packet
     # carrying the heartbeat, so its reply must follow the sensor's final packet.
     - tx_heartbeat
@@ -492,7 +506,9 @@ sensor:
   - platform: template
     id: tx_volume_status
     update_interval: never
-    lambda: return volume_status_rtc;
+    # The live status is lost on a restart; a stored calibration then reads 2.
+    lambda: |-
+      return volume_status_rtc == 0 && water.valid ? 2 : volume_status_rtc;
   - platform: template
     id: tx_reading_whole_echo
     update_interval: never
@@ -516,6 +532,16 @@ sensor:
     update_interval: never
     lambda: |-
       return water.capturing ? float(water.start_cycle) : NAN;
+  # Published by send_report; see firmware_version.h for the encoding.
+  - platform: template
+    id: tx_fw_version
+    update_interval: never
+  - platform: template
+    id: tx_fw_commit_high
+    update_interval: never
+  - platform: template
+    id: tx_fw_commit_low
+    update_interval: never
   - platform: template
     id: tx_heartbeat
     update_interval: never
@@ -773,15 +799,33 @@ script:
             id(mag_y).publish_state(float(int32_t(sample.raw[1]) - 131072) / 163840.0f);
             id(mag_z).publish_state(float(int32_t(sample.raw[2]) - 131072) / 163840.0f);
           }
+      # The divider is switched off in deep sleep and on at boot; give it time
+      # to settle (it is on from the very start of boot, so this rarely waits).
+      - wait_until:
+          condition:
+            lambda: return millis() >= BATTERY_SETTLE_MS;
+          timeout: 500ms
       - lambda: |-
           // Sample before this wake's radio transmission. Median of three quick
           // reads per wake; the divider ratio is 4.9.
           const float a = id(battery_adc).sample(), b = id(battery_adc).sample(), c = id(battery_adc).sample();
           const float v = median_of_3(a, b, c) * 4.9f;
           if (battery_filter.add(v)) ESP_LOGI("battery", "median %.3f V over %u samples", battery_filter.reported, battery_filter.count);
-          else ESP_LOGD("battery", "sample %.3f V (reporting %.3f V)", v, battery_filter.reported);
+          else ESP_LOGD("battery", "sample %.3f V at %u ms (reporting %.3f V)", v, unsigned(millis()), battery_filter.reported);
       - component.update: battery_volts
       - component.update: battery_percent
+      - lambda: |-
+          // Firmware identity: on the first report after a restart, then every
+          // 30 reports (~5 minutes), to save airtime.
+          if (version_report_countdown == 0) {
+            id(tx_fw_version).publish_state(firmware_version_code("${firmware_version}"));
+            float high = NAN, low = NAN;
+            firmware_commit_encode("${git_commit}", high, low);
+            id(tx_fw_commit_high).publish_state(high);
+            id(tx_fw_commit_low).publish_state(low);
+            version_report_countdown = 30;
+          }
+          --version_report_countdown;
       - component.update: tx_x
       - component.update: tx_y
       - component.update: tx_z
@@ -878,7 +922,7 @@ display:
         }
         return;
       }
-      it.print(0, 0, id(small), "SENSOR DIAGNOSTIC");
+      it.print(0, 0, id(small), "v${firmware_version} ${git_commit}");
       it.printf(0, 13, id(small), "X %6.1f Y %6.1f", id(mag_x).state * 1000, id(mag_y).state * 1000);
       it.printf(0, 26, id(small), "Z %6.1f uT", id(mag_z).state * 1000);
       it.printf(0, 39, id(small), "Batt %.2f V", id(battery_volts).state);
