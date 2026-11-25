@@ -306,7 +306,7 @@ text_sensor:
   - platform: template
     name: Base Firmware Version
     entity_category: diagnostic
-    update_interval: never
+    update_interval: 60s
     lambda: return {"${firmware_version} (${git_commit})"};
   # Sent by the sensor after each restart and then every ~5 minutes.
   - platform: template
