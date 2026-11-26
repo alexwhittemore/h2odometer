@@ -651,18 +651,22 @@ interval:
                 then:
                   - lambda: id(oled_display).turn_off();
                   - lambda: |-
-                      // Pick the next cadence once. Flowing: report every
-                      // REPORT_PERIOD (10 s) and disarm wake-on-flow, so a fast
-                      // disc cannot trigger repeated early wakes. Idle: sleep for
-                      // IDLE_REPORT_PERIOD but arm the ULP to wake us early the
-                      // moment a new flow starts (and enable ULP as a deep-sleep
-                      // wake source). The ULP counts through the sleep either way,
-                      // so the total stays correct.
+                      // Choose the next cadence. Use the long idle period only
+                      // when locked on a valid calibration and actually idle; the
+                      // ULP then wakes us early if a new flow starts (one-shot,
+                      // with ULP enabled as a deep-sleep wake source). In every
+                      // other state -- flowing, uncalibrated, or (re)learning --
+                      // stay on the short REPORT_PERIOD so the base keeps a fresh
+                      // ~10 s link to drive magnetic calibration and the next
+                      // mechanical reading; the long idle would otherwise leave
+                      // the sensor looking disconnected exactly when it most needs
+                      // the base. The ULP counts through the sleep in all cases.
                       const bool flowing = water_flowing(meter.signed_cycles);
-                      id(sleep_period_us) = flowing ? REPORT_PERIOD_US : IDLE_REPORT_PERIOD_US;
-                      if (id(ulp_ready) && !ulp_set_wake_on_flow(!flowing))
-                        ESP_LOGW("lp", "wake-on-flow %s failed", flowing ? "disarm" : "arm");
-                      if (!flowing) esp_sleep_enable_ulp_wakeup();
+                      const bool idle_lock = !flowing && meter.cal.valid && !ulp_learning();
+                      id(sleep_period_us) = idle_lock ? IDLE_REPORT_PERIOD_US : REPORT_PERIOD_US;
+                      if (id(ulp_ready) && !ulp_set_wake_on_flow(idle_lock))
+                        ESP_LOGW("lp", "wake-on-flow %s failed", idle_lock ? "arm" : "disarm");
+                      if (idle_lock) esp_sleep_enable_ulp_wakeup();
                   # Put the SX1262 in cold sleep (~0.6 uA) before deep sleep.
                   # Otherwise it is left in RX/standby and its DIO3-powered TCXO
                   # keeps running (~2-5 mA) for the whole deep-sleep interval.
