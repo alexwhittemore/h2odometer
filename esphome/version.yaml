@@ -3,5 +3,5 @@
 # features, in the same commit as the change. The build scripts pass the git
 # commit as git_commit ("-dirty" if esphome/ has uncommitted changes).
 substitutions:
-  firmware_version: "0.4.3"
+  firmware_version: "0.4.4"
   git_commit: "unknown"

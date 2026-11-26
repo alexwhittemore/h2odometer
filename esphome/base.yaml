@@ -68,7 +68,7 @@ sx127x:
 
   rx_start: true
   sync_value: 0x12
-  spreading_factor: 7
+  spreading_factor: 9
   coding_rate: CR_4_5
 packet_transport:
   id: base_transport
@@ -296,7 +296,7 @@ binary_sensor:
   - platform: template
     name: Sensor Link Fresh
     device_class: connectivity
-    lambda: return id(has_sensor_seen) && uint32_t(millis() - id(last_sensor_seen)) < 45000;
+    lambda: return id(has_sensor_seen) && uint32_t(millis() - id(last_sensor_seen)) < 300000;
 text_sensor:
   - platform: template
     name: Base Firmware Version
