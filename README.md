@@ -32,7 +32,7 @@ A battery-powered reader for mechanical water meters, similar in idea to a Flume
 
 Both firmwares share the version in `esphome/version.yaml`, starting at 0.1.1. Bump the patch (0.0.1) for small tweaks and the minor (0.1.0) for larger features, in the same commit as the change. Commit before building: the build scripts stamp the firmware with the short git commit, marked `-dirty` if `esphome/` had uncommitted changes.
 
-The version and commit appear in the boot log, at the top of the sensor's diagnostic screen, and on the base page as **Base Firmware Version** and **Sensor Firmware Version**. The sensor sends its version after each restart and then every 30 reports (about 5 minutes), so the base can show `unknown` for a few minutes after the base restarts.
+The version and commit appear in the boot log, at the top of the sensor's diagnostic screen, and on the base page as **Base Firmware Version** and **Sensor Firmware Version**. The sensor sends its version with every report.
 
 ## Files
 

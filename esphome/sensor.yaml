@@ -725,17 +725,14 @@ script:
       - component.update: battery_volts
       - component.update: battery_percent
       - lambda: |-
-          // Firmware identity: on the first report after a restart, then every
-          // 30 reports (~5 minutes), to save airtime.
-          if (version_report_countdown == 0) {
-            id(tx_fw_version).publish_state(firmware_version_code("${firmware_version}"));
-            float high = NAN, low = NAN;
-            firmware_commit_encode("${git_commit}", high, low);
-            id(tx_fw_commit_high).publish_state(high);
-            id(tx_fw_commit_low).publish_state(low);
-            version_report_countdown = 30;
-          }
-          --version_report_countdown;
+          // Firmware identity, every report. Each deep-sleep wake is a fresh
+          // boot, and packet_transport sends every listed sensor in the first
+          // packet after boot, so unset values would go out as NaN.
+          id(tx_fw_version).publish_state(firmware_version_code("${firmware_version}"));
+          float high = NAN, low = NAN;
+          firmware_commit_encode("${git_commit}", high, low);
+          id(tx_fw_commit_high).publish_state(high);
+          id(tx_fw_commit_low).publish_state(low);
       - component.update: tx_cycles
       - component.update: tx_cal_status
       - component.update: tx_samples

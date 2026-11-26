@@ -60,8 +60,6 @@ inline bool water_flowing(double cycles) {
 }
 // Battery samples survive deep sleep; reset on cold boot (see sensor.yaml).
 RTC_DATA_ATTR BatteryFilter battery_filter;
-// Reports until the firmware version is sent again; 0 after a restart.
-RTC_DATA_ATTR uint8_t version_report_countdown = 0;
 // Milliseconds after boot before the battery divider is read.
 static constexpr uint32_t BATTERY_SETTLE_MS = 100;
 // Last magnetic calibration result, reported to the base on every wake until
