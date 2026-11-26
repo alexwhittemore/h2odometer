@@ -68,7 +68,7 @@ sx127x:
 
   rx_start: true
   sync_value: 0x12
-  spreading_factor: 9
+  spreading_factor: 7
   coding_rate: CR_4_5
 packet_transport:
   id: base_transport

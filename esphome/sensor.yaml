@@ -287,7 +287,7 @@ sx126x:
   modulation: LORA
   hw_version: sx1262
   rf_switch: true
-  spreading_factor: 9
+  spreading_factor: 7
   coding_rate: CR_4_5
   tcxo_voltage: 1_8V
 packet_transport:
@@ -610,6 +610,11 @@ interval:
       - if:
           condition:
             lambda: |-
+              // The listen window (time since report_sent_ms, which is set before
+              // the heartbeat's blocking transmit) must exceed the heartbeat TX
+              // airtime plus the base's reply, or the radio never receives the
+              // reply. 2 s suffices at SF7 (~0.7 s TX); a higher spreading factor
+              // would need it widened.
               return id(report_sent_ms) && uint32_t(millis() - id(report_sent_ms)) > 2000 &&
                      id(ulp_ready) && id(ulp_last_success_time) &&
                      uint32_t(millis() - id(ulp_last_success_time)) < 3000 && (meter.cal.valid || ulp_learning()) &&
