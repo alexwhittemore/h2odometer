@@ -1,0 +1,50 @@
+{
+  "file": "v1_radiosleep_high_3v7.csv",
+  "rate_sps": 1245.0,
+  "steady_state_span_s": 110.06,
+  "avg_mA": 22.65,
+  "floor_mA_median": 3.214,
+  "peak_mA": 115.62,
+  "time_fraction": {
+    "floor": 0.6992,
+    "cpu": 0.2338,
+    "tx": 0.067
+  },
+  "charge_share_mAh": {
+    "floor": 0.06936,
+    "cpu": 0.39258,
+    "tx": 0.23051
+  },
+  "charge_share_pct": {
+    "floor": 10.0,
+    "cpu": 56.7,
+    "tx": 33.3
+  },
+  "report": {
+    "period_s": 10.03,
+    "duration_s": 3.22,
+    "peak_mA": 115.62,
+    "charge_added_per_report_mAh": 0.05719,
+    "time_avg_from_reports_mA": 20.526,
+    "n_events": 12
+  },
+  "battery": {
+    "capacity_mAh": 3000.0,
+    "usable_fraction": 0.9,
+    "usable_mAh": 2700.0,
+    "life_days_as_is": 4.97,
+    "mAh_per_day": 543.6
+  },
+  "scenarios_life_days": {
+    "as_is": 4.97,
+    "floor_to_0p5mA": 5.35,
+    "report_every_60s": 20.25,
+    "both": 28.62
+  },
+  "scenarios_avg_mA": {
+    "as_is": 22.65,
+    "floor_to_0p5mA": 21.026,
+    "report_every_60s": 5.556,
+    "both": 3.931
+  }
+}

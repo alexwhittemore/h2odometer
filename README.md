@@ -59,9 +59,10 @@ The version and commit appear in the boot log, at the top of the sensor's diagno
 | `ulp/meter_counter.c` | ULP program. Reads the magnetometer about 100 times a second and updates the shared counter. |
 | `ulp/shared_counter.h` | Counter state shared between the ULP and the main processor. |
 | `ulp/phase_tracker.h` | Fixed-point phase tracker that turns magnetic field samples into disc turns. |
+| `ulp/auto_cal.h` | Automatic magnetic recalibration on the ULP: detects a moved or removed sensor and relearns from the next flow. |
 | `ulp_runtime.h` | Main-processor side of the ULP: loading, configuration, report timing, checkpoints and state kept across deep sleep. |
 | `ulp_counter_snapshot.h` | Consistent reads of the counter while the ULP may be writing it. |
-| `ulp_calibration.h` | Converts a magnetic calibration into the ULP tracker's parameters. |
+| `ulp_calibration.h` | Converts a magnetic calibration into the ULP tracker's parameters, and chooses which relearned calibration to use. |
 | `meter_algorithm.h` | Magnetic calibration fit and the main-processor reference meter tracker. |
 | `water_calibration.h` | Ongoing volume calibration from mechanical meter readings, and the cumulative total. |
 | `meter_reading.h` | Base side of meter readings: parsing without floating-point rounding, request state and status text. |

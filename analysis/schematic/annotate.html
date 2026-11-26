@@ -1,0 +1,58 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+  body{margin:0;background:#fff;font-family:-apple-system,Segoe UI,Roboto,sans-serif;color:#15202b}
+  .stage{position:relative;width:1920px}
+  .stage img{width:1920px;display:block}
+  .box{position:absolute;border:3px solid;border-radius:8px;box-sizing:border-box}
+  .on{border-color:#e8490f;background:rgba(232,73,15,.10)}
+  .off{border-color:#15803d;background:rgba(21,128,61,.10)}
+  .badge{position:absolute;width:34px;height:34px;border-radius:50%;color:#fff;font-weight:700;
+    font-size:19px;display:flex;align-items:center;justify-content:center;transform:translate(-50%,-50%);
+    box-shadow:0 1px 4px rgba(0,0,0,.35)}
+  .b-on{background:#e8490f}.b-off{background:#15803d}
+  h1{font-size:26px;margin:18px 20px 2px}.sub{margin:0 20px 10px;color:#5a6b7b;font-size:15px}
+  .legend{margin:6px 20px 22px;display:grid;grid-template-columns:1fr 1fr;gap:10px 28px}
+  .row{display:flex;gap:11px;align-items:flex-start}
+  .chip{flex:none;width:30px;height:30px;border-radius:50%;color:#fff;font-weight:700;font-size:17px;
+    display:flex;align-items:center;justify-content:center}
+  .row b{font-size:15px}.row span{font-size:13.5px;color:#36454f;line-height:1.35}
+  .cur{font-weight:700}
+  .k{margin:0 20px 16px;font-size:13px;color:#5a6b7b}
+  .k b.on{color:#e8490f;background:none;border:none}.k b.off{color:#15803d}
+</style></head><body>
+<h1>Heltec WiFi LoRa 32 V3 &mdash; always-on consumers on battery</h1>
+<p class="sub">HTIT-WB32LAF_V3.2 reference design. Powered from the LiPo (USB unplugged): VBAT &rarr; U2 LDO &rarr; the always-on VDD_3V3 rail. <b style="color:#e8490f">Red = draws in deep sleep.</b> &nbsp; <b style="color:#15803d">Green = commonly assumed to drain, but does not on battery.</b></p>
+<div class="stage">
+  <img src="/Users/alexw/Documents/ChatGPT/ESP-NOW Water Meter Relay/analysis/schematic/heltec_v3.2_schematic_full.png">
+  <!-- always-on -->
+  <div class="box on" style="left:735px;top:66px;width:135px;height:92px"></div>
+  <div class="badge b-on" style="left:735px;top:66px">1</div>
+  <div class="box on" style="left:838px;top:430px;width:345px;height:330px"></div>
+  <div class="badge b-on" style="left:838px;top:430px">2</div>
+  <div class="box on" style="left:246px;top:958px;width:198px;height:250px"></div>
+  <div class="badge b-on" style="left:246px;top:958px">3</div>
+  <div class="box on" style="left:1596px;top:470px;width:168px;height:340px"></div>
+  <div class="badge b-on" style="left:1596px;top:470px">4</div>
+  <div class="box on" style="left:735px;top:172px;width:135px;height:74px"></div>
+  <div class="badge b-on" style="left:735px;top:172px">4</div>
+  <!-- not a drain on battery -->
+  <div class="box off" style="left:1150px;top:74px;width:196px;height:214px"></div>
+  <div class="badge b-off" style="left:1150px;top:74px">5</div>
+  <div class="box off" style="left:1696px;top:974px;width:172px;height:150px"></div>
+  <div class="badge b-off" style="left:1696px;top:974px">6</div>
+</div>
+<div class="legend">
+  <div class="row"><div class="chip b-on">1</div><div><b>U2 LDO (CE6260B33M) &rarr; VDD_3V3</b> <span class="cur">~55 &micro;A Iq</span><br>
+    <span>Always enabled (EN tied to input via R8 100K). This is the rail every red item hangs on &mdash; it can never be gated, only kept efficient. Fixed overhead.</span></div></div>
+  <div class="row"><div class="chip b-on">2</div><div><b>ESP32-S3FN8 (U4)</b> <span class="cur">~0.5&ndash;1 mA</span><br>
+    <span>Deep-sleep RTC domain + the ULP RISC-V sampling the magnetometer at 100 Hz. The useful work; shrink only by sampling less often.</span></div></div>
+  <div class="row"><div class="chip b-on">3</div><div><b>SX1262 (U9) + X2 32 MHz TCXO</b> <span class="cur">~2&ndash;4 mA if not slept</span><br>
+    <span>VDD_IN is on always-on VDD_3V3; the TCXO is radio-gated via DIO3. In STDBY_XOSC/RX it burns mA. <b>Biggest fixable item: force the radio to SLEEP before deep sleep.</b></span></div></div>
+  <div class="row"><div class="chip b-on">4</div><div><b>Vext LDO (U5) + OLED (U6)</b> <span class="cur">LDO Iq + panel</span><br>
+    <span>Vext is switchable (GPIO36) but kept ON here to power the external magnetometer. The OLED shares Vext; panel is software-off (&micro;A) but U5's Iq and the module rail remain. Put the mag on a cheaper switch to drop Vext in sleep.</span></div></div>
+  <div class="row"><div class="chip b-off">5</div><div><b>CP2102 USB-UART (U1)</b> <span class="cur">0 on battery</span><br>
+    <span>REGIN/VBUS are fed only from USB 5 V (VDD_5V). With USB unplugged it is completely unpowered &mdash; not a sleep drain here, unlike on many dev boards.</span></div></div>
+  <div class="row"><div class="chip b-off">6</div><div><b>LEDs (CHRG / &ldquo;Write&rdquo;)</b> <span class="cur">0 unless driven</span><br>
+    <span>CHRG LED is on the charger/USB 5 V rail (off on battery); the white &ldquo;Write&rdquo; LED is GPIO35-controlled. There is <b>no hardwired power LED</b> &mdash; nothing to cut.</span></div></div>
+</div>
+<p class="k">Also checked and <b class="off">not</b> always-on: U7 40 MHz is a passive crystal (load caps C20/C21, no VDD) &mdash; off in deep sleep. X1 32.768 kHz RTC crystal is passive (negligible). U3 LiPo charger only draws while charging from USB.</p>
+</body></html>

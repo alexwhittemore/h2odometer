@@ -12,6 +12,7 @@ esphome:
     - meter_algorithm.h
     - water_calibration.h
     - ulp/phase_tracker.h
+    - ulp/auto_cal.h
     - ulp/shared_counter.h
     - ulp_calibration.h
     - ulp_counter_snapshot.h
@@ -45,9 +46,13 @@ esphome:
             meter.cal.axis_a = id(cal_a); meter.cal.axis_b = id(cal_b); meter.cal.valid = id(cal_valid);
             meter.signed_cycles = id(saved_cycles);
             esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);
-            bool resume = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER &&
+            // A ULP wake-on-flow counts as resuming deep sleep too (the ULP kept
+            // running and must not be reloaded), but it is not a *scheduled*
+            // wake, so it must not feed the report-latency estimate.
+            esp_sleep_wakeup_cause_t wake_cause = esp_sleep_get_wakeup_cause();
+            bool resume = (wake_cause == ESP_SLEEP_WAKEUP_TIMER || wake_cause == ESP_SLEEP_WAKEUP_ULP) &&
                           retained_meter.signature == ULP_METER_SIGNATURE;
-            id(timer_wake) = resume;
+            id(timer_wake) = resume && wake_cause == ESP_SLEEP_WAKEUP_TIMER;
             if (resume) {
               ulp_restore_retained_meter();
               id(ulp_ready) = true;
@@ -58,7 +63,12 @@ esphome:
                 meter.cal.valid = false; water = WaterCalibration{};
                 ESP_LOGE("lp", "Checkpoint unavailable or corrupt; recalibration required");
               }
+              // Counts since the last checkpoint are lost on a cold boot (an
+              // OTA update saves one first): no calibration span may cross it.
+              if (checkpoint_status > 0 && esp_reset_reason() != ESP_RST_SW) water.count_gap();
               retained_meter.last_checkpoint_attempts = 0;
+              retained_meter.disturbances_seen = 0;
+              retained_meter.settles_seen = 0;
               retained_meter.origin = meter.signed_cycles;
               retained_meter.signature = 0;
               retained_meter.measured_hz = NAN;
@@ -79,11 +89,17 @@ esphome:
                     id(ulp_ready) = false;
                     ESP_LOGE("lp", "ULP calibration load failed at boot");
                   }
+                  // No calibration yet: learn one from the first flow.
+                  if (!meter.cal.valid) {
+                    if (ulp_start_learning()) calibration_status_rtc = 4;
+                    else { id(ulp_ready) = false; ESP_LOGE("lp", "ULP learning start failed at boot"); }
+                  }
                 }
               }
               ulp_save_retained_meter();
             }
-            ESP_LOGI("lp", "resume=%d ready=%d", resume, id(ulp_ready));
+            ESP_LOGI("lp", "resume=%d ready=%d wake_cause=%d%s", resume, id(ulp_ready),
+                     int(wake_cause), wake_cause == ESP_SLEEP_WAKEUP_ULP ? " (flow)" : "");
         - script.execute: send_report
 esp32:
   board: esp32-s3-devkitc-1
@@ -96,6 +112,8 @@ esp32_ulp:
   # Sample spacing = this timer period + ~1.7 ms ULP run time ~= 10 ms (100 Hz).
   # Measured on hardware and reported as "Magnetometer Samples Per Second".
   wakeup_period: 8300us
+  # Program ~2.5 KB + data ~0.5 KB (0.4.0); the rest is stack.
+  reserve_memory: 5120
   run_on_boot: false
 deep_sleep:
   id: low_power_sleep
@@ -110,6 +128,9 @@ globals:
   - id: timer_wake
     type: bool
     initial_value: "false"
+  - id: sleep_period_us
+    type: uint64_t
+    initial_value: "0"
   - id: report_sent_ms
     type: uint32_t
     initial_value: "0"
@@ -357,17 +378,15 @@ binary_sensor:
             } else if (!x && meter.collecting) {
               bool ok = meter.finish_calibration();
               if (ok) {
-                // A different magnetic reference changes the cycle coordinate:
-                // the total waits for the next meter reading (water_calibration.h).
-                water.reference_changed();
-                id(tx_water_total).publish_state(NAN);
-                id(tx_volume_status).publish_state(water.status);
-                id(cal_c0)=meter.cal.center[0]; id(cal_c1)=meter.cal.center[1]; id(cal_c2)=meter.cal.center[2];
-                id(cal_r0)=meter.cal.radius[0]; id(cal_r1)=meter.cal.radius[1]; id(cal_r2)=meter.cal.radius[2];
-                id(cal_a)=meter.cal.axis_a; id(cal_b)=meter.cal.axis_b; id(cal_valid)=true;
+                // A different magnetic reference changes the cycle coordinate.
+                // The total and volume per cycle carry on; the next meter
+                // reading only sets the total (water_calibration.h).
+                UlpCounterSnapshot sample{};
+                if (ulp_sync_meter(sample)) water.sensor_moved(meter.signed_cycles);
+                else water.sensor_moved(NAN);
                 if (!ulp_configure_meter(meter.cal, 0)) { id(ulp_ready) = false; ESP_LOGE("lp", "ULP calibration load failed"); }
-                if (!ulp_checkpoint_write()) ESP_LOGE("lp", "Calibration checkpoint failed");
                 calibration_status_rtc = 2;
+                id(save_calibration).execute();
               }
               else { calibration_status_rtc = -1; }
               id(tx_cal_status).publish_state(calibration_status_rtc);
@@ -554,6 +573,12 @@ interval:
                      (unsigned long)s.successes, (unsigned long)(s.attempts - s.successes),
                      (unsigned long)s.rejected, meter.signed_cycles,
                      retained_meter.measured_hz);
+            // Calibration and relearning state, for the field plots.
+            ESP_LOGI("magcal", "valid=%d axes=%d/%d center=%.2f/%.2f/%.2f radius=%.2f/%.2f/%.2f mode=%lu disturbances=%lu ready=%lu status=%d",
+                     meter.cal.valid, meter.cal.axis_a, meter.cal.axis_b, meter.cal.center[0], meter.cal.center[1],
+                     meter.cal.center[2], meter.cal.radius[0], meter.cal.radius[1], meter.cal.radius[2],
+                     (unsigned long)s.mode, (unsigned long)s.disturbances, (unsigned long)s.ready_mask,
+                     calibration_status_rtc);
           }
   - interval: 10ms
     then:
@@ -575,6 +600,11 @@ interval:
           meter.sample(x * 1000.0f, y * 1000.0f, z * 1000.0f);
           meter.signed_cycles = counter;
           if (meter.collecting) mag_plot.add(millis(), x * 1000.0f, y * 1000.0f, z * 1000.0f);
+          // Development mode: every mirrored sample (ULP sample number, ms,
+          // X/Y/Z uT, ULP turns), for offline field plots. ~60 lines/s.
+          if (id(development_active))
+            ESP_LOGD("magtrace", "%lu %lu %.2f %.2f %.2f %.4f", (unsigned long)sample.successes, (unsigned long)millis(),
+                     x * 1000.0f, y * 1000.0f, z * 1000.0f, double(sample.turns_q16) / 65536.0);
   - interval: 1s
     then:
       - if:
@@ -582,7 +612,8 @@ interval:
             lambda: |-
               return id(report_sent_ms) && uint32_t(millis() - id(report_sent_ms)) > 2000 &&
                      id(ulp_ready) && id(ulp_last_success_time) &&
-                     uint32_t(millis() - id(ulp_last_success_time)) < 3000 && meter.cal.valid && !meter.collecting &&
+                     uint32_t(millis() - id(ulp_last_success_time)) < 3000 && (meter.cal.valid || ulp_learning()) &&
+                     !meter.collecting &&
                      !id(development_active) &&
                      // A meter reading has arrived but is not applied yet.
                      !(std::isfinite(id(remote_reading_id).state) && id(remote_reading_id).state >= 1 &&
@@ -619,9 +650,29 @@ interval:
                   lambda: return id(sleep_synced);
                 then:
                   - lambda: id(oled_display).turn_off();
+                  - lambda: |-
+                      // Pick the next cadence once. Flowing: report every
+                      // REPORT_PERIOD (10 s) and disarm wake-on-flow, so a fast
+                      // disc cannot trigger repeated early wakes. Idle: sleep for
+                      // IDLE_REPORT_PERIOD but arm the ULP to wake us early the
+                      // moment a new flow starts (and enable ULP as a deep-sleep
+                      // wake source). The ULP counts through the sleep either way,
+                      // so the total stays correct.
+                      const bool flowing = water_flowing(meter.signed_cycles);
+                      id(sleep_period_us) = flowing ? REPORT_PERIOD_US : IDLE_REPORT_PERIOD_US;
+                      if (id(ulp_ready) && !ulp_set_wake_on_flow(!flowing))
+                        ESP_LOGW("lp", "wake-on-flow %s failed", flowing ? "disarm" : "arm");
+                      if (!flowing) esp_sleep_enable_ulp_wakeup();
+                  # Put the SX1262 in cold sleep (~0.6 uA) before deep sleep.
+                  # Otherwise it is left in RX/standby and its DIO3-powered TCXO
+                  # keeps running (~2-5 mA) for the whole deep-sleep interval.
+                  # Config loss is fine: the ESP32 reboots on wake and setup()
+                  # reconfigures the radio.
+                  - lambda: id(lora).set_mode_sleep(true);
                   - deep_sleep.enter:
                       id: low_power_sleep
-                      sleep_duration: !lambda return ulp_next_sleep_ms();
+                      sleep_duration: !lambda |-
+                        return ulp_next_sleep_ms(id(sleep_period_us));
   # Meter readings from the base: apply each new request once, then
   # acknowledge it so the base stops resending (see water_calibration.h).
   - interval: 1s
@@ -640,9 +691,19 @@ interval:
                 thousandths >= 0 && thousandths <= 999 && thousandths == floorf(thousandths);
             const double reading = double(whole) + double(thousandths) / 1000.0;
             const bool flowing = water_flowing(meter.signed_cycles);
+            // While relearning, the count resumes from where learning began
+            // (ulp/auto_cal.h), so the reading is anchored there.
+            const double cycle = sample.mode == ULP_AC_LEARNING
+                ? retained_meter.origin + double(sample.learn_start_q16) / 65536.0 : meter.signed_cycles;
             if (!meter.cal.valid || !reading_valid) water.status = WaterCalibration::INVALID;
-            else water.apply_reading(reading, meter.signed_cycles, flowing);
+            else water.apply_reading(reading, cycle, flowing);
             water.last_request = request;
+            // A reading after an automatic recalibration confirms the total.
+            if (water.status != WaterCalibration::INVALID &&
+                (calibration_status_rtc == 5 || calibration_status_rtc == 6)) {
+              calibration_status_rtc = 2;
+              id(tx_cal_status).publish_state(2);
+            }
             // Restart the ULP's forward high-water mark at the current position.
             if (!ulp_set_direction(water.direction)) ESP_LOGE("lp", "ULP direction update failed");
             if (!ulp_checkpoint_write()) ESP_LOGE("lp", "Meter reading checkpoint failed");
@@ -693,6 +754,16 @@ interval:
             id(tx_cal_status).publish_state(-2);
           }
 script:
+  # Stores the magnetic calibration (and the count and volume calibration)
+  # after it changes.
+  - id: save_calibration
+    then:
+      - lambda: |-
+          id(cal_c0)=meter.cal.center[0]; id(cal_c1)=meter.cal.center[1]; id(cal_c2)=meter.cal.center[2];
+          id(cal_r0)=meter.cal.radius[0]; id(cal_r1)=meter.cal.radius[1]; id(cal_r2)=meter.cal.radius[2];
+          id(cal_a)=meter.cal.axis_a; id(cal_b)=meter.cal.axis_b; id(cal_valid)=meter.cal.valid;
+          if (!ulp_checkpoint_write()) ESP_LOGE("lp", "Calibration checkpoint failed");
+          ulp_save_retained_meter();
   # Runs once per wake: publish every reported value so packet_transport sends
   # them on its next loop, then keep the radio listening for the base's reply
   # (the base answers each heartbeat) before the sleep check allows sleep.
@@ -707,6 +778,32 @@ script:
             id(mag_x).publish_state(float(int32_t(sample.raw[0]) - 131072) / 163840.0f);
             id(mag_y).publish_state(float(int32_t(sample.raw[1]) - 131072) / 163840.0f);
             id(mag_z).publish_state(float(int32_t(sample.raw[2]) - 131072) / 163840.0f);
+            // Automatic magnetic recalibration (ulp/auto_cal.h).
+            switch (ulp_auto_recal_service(sample)) {
+              case AUTO_RECAL_DISTURBED:
+                ESP_LOGW("lp", "Magnetic field left the calibrated loop: sensor disturbed; counting paused");
+                calibration_status_rtc = 3;
+                id(save_calibration).execute();
+                break;
+              case AUTO_RECAL_SETTLED:
+                ESP_LOGI("lp", "Field settled; waiting for water to relearn");
+                if (calibration_status_rtc == 3) calibration_status_rtc = 4;
+                break;
+              case AUTO_RECAL_NEW:
+                ESP_LOGI("lp", "Relearned magnetic calibration: axes %d/%d, center %.1f/%.1f/%.1f uT, radius %.1f/%.1f/%.1f uT",
+                         meter.cal.axis_a, meter.cal.axis_b, meter.cal.center[0], meter.cal.center[1], meter.cal.center[2],
+                         meter.cal.radius[0], meter.cal.radius[1], meter.cal.radius[2]);
+                calibration_status_rtc = 5;
+                id(save_calibration).execute();
+                break;
+              case AUTO_RECAL_KEPT:
+                ESP_LOGI("lp", "Disturbance over; previous magnetic calibration still fits");
+                calibration_status_rtc = 6;
+                id(save_calibration).execute();
+                break;
+              default:
+                break;
+            }
             note_report_cycles(meter.signed_cycles);
           }
       # The divider is switched off in deep sleep and on at boot; give it time

@@ -18,10 +18,33 @@
 // 10 ms sample period with lower noise than the 400/800 Hz settings.
 #define MMC_CTRL1_BW_200HZ 0x01
 
+// Adaptive sampling. The ULP timer keeps waking at ~100 Hz (cheap), but a
+// magnetometer measurement (the costly ~4 ms conversion) is only triggered on
+// "active" wakes. While the disc is turning we sample every wake (full rate);
+// once it has been still we gate to every Nth wake, which cuts the magnetometer
+// duty ~Nx and drops the deep-sleep floor. A stationary disc cannot alias, and
+// the first movement snaps the rate back to full before the disc speeds up.
+//   ULP_IDLE_DIVIDER: still-disc sample interval in wakes (5 => ~20 Hz).
+//   ULP_FAST_HOLD: wakes to stay at full rate after the last movement (~3 s).
+// Note: auto_cal.h's disturbance/still timers are sample-count based, so they
+// run ULP_IDLE_DIVIDER x slower while idle; a sharp bump still trips phase_valid
+// and returns to full rate, so only slow drifts are affected.
+#define ULP_IDLE_DIVIDER 5u
+#define ULP_FAST_HOLD 300u
+
+// Wake-on-flow: once the CPU idle-arms us (see shared_counter.h), wake the main
+// processor when the disc has turned this far (q16; 65536 = one turn) from the
+// armed baseline. Half a turn matches the CPU's "flowing" threshold and sits far
+// above per-sample noise -- the phase tracker rejects >1/4-turn jumps and
+// deadbands deltas <157, so a bump cannot accumulate here; only real rotation
+// trips it. Tunable on the meter: lower = react sooner, higher = more margin.
+#define ULP_WAKE_TURNS_Q16 32768
+
 volatile UlpCounterState counter;
 volatile uint32_t counter_busy;
 uint32_t bandwidth_configured;
 uint32_t measurement_pending;
+uint32_t fast_hold;  // >0: sample every wake; 0: gate to the idle rate
 
 int main(void) {
   uint8_t data[7] = {0};
@@ -29,6 +52,12 @@ int main(void) {
   __asm__ __volatile__("" ::: "memory");
   int error = 0;
   int have_sample = 0;
+
+  // Only gate the rate once we are locked onto a calibrated, tracking disc.
+  // While learning or unlocked we always sample at full rate.
+  UlpCounterState *s = (UlpCounterState *)&counter;
+  int locked = counter.enabled && s->autocal.mode != ULP_AC_LEARNING && s->tracker.phase_valid;
+  int active = !locked || fast_hold > 0 || (counter.wakes % ULP_IDLE_DIVIDER) == 0u;
 
   if (!bandwidth_configured) {
     uint8_t bandwidth = MMC_CTRL1_BW_200HZ;
@@ -45,8 +74,8 @@ int main(void) {
     have_sample = 1;
   }
 
-  // Start the next conversion now so it completes during the ULP's sleep.
-  if (bandwidth_configured && !error) {
+  // Start the next conversion on active wakes so it completes during the sleep.
+  if (active && bandwidth_configured && !error) {
     uint8_t command = MMC_CTRL0_TM_M;
     ulp_riscv_i2c_master_set_slave_reg_addr(MMC_REG_CTRL0);
     int trigger_error = ulp_riscv_i2c_master_write_to_device(&command, 1);
@@ -68,18 +97,34 @@ int main(void) {
     counter.raw[1] = ((uint32_t)data[2] << 10) | ((uint32_t)data[3] << 2) | ((data[6] >> 4) & 3);
     counter.raw[2] = ((uint32_t)data[4] << 10) | ((uint32_t)data[5] << 2) | ((data[6] >> 2) & 3);
     counter.successes++;
-    int a = counter.axis_a, b = counter.axis_b;
-    if (counter.enabled && a >= 0 && a < 3 && b >= 0 && b < 3 && a != b) {
-      ulp_track_sample((UlpPhaseTracker *)&counter.tracker, (int32_t)counter.raw[a], (int32_t)counter.raw[b]);
-      if (counter.direction == 1 || counter.direction == -1) {
-        int64_t forward = counter.tracker.turns_q16 * counter.direction;
-        if (forward > counter.forward_high_q16) counter.forward_high_q16 = forward;
+    if (counter.enabled) {
+      // Counting, disturbance detection and relearning: see auto_cal.h.
+      const int32_t raw[3] = {(int32_t)s->raw[0], (int32_t)s->raw[1], (int32_t)s->raw[2]};
+      const int64_t turns_before = s->tracker.turns_q16;
+      ulp_ac_step(&s->autocal, &s->tracker, ulp_counter_active_valid(s), s->axis_a, s->axis_b, s->direction,
+                  &s->forward_high_q16, raw);
+      // Any disc movement, a lost lock, or (re)learning returns to full rate.
+      if (s->tracker.turns_q16 != turns_before || s->autocal.mode == ULP_AC_LEARNING || !s->tracker.phase_valid)
+        fast_hold = ULP_FAST_HOLD;
+      // Wake-on-flow: if the CPU armed us before an idle sleep, wake it as soon
+      // as the disc has turned far enough that a new flow is under way. One-shot.
+      if (s->wake_enabled && s->tracker.phase_valid) {
+        int64_t moved = s->tracker.turns_q16 - s->wake_baseline_q16;
+        if (moved < 0) moved = -moved;
+        if (moved >= ULP_WAKE_TURNS_Q16) {
+          s->wake_enabled = 0;
+          ulp_riscv_wakeup_main_processor();
+        }
       }
+    } else {
+      fast_hold = ULP_FAST_HOLD;  // not counting yet: stay responsive
     }
   } else if (error) {
     // Do not bridge a missed measurement as if its phase were known.
     counter.tracker.phase_valid = 0;
+    fast_hold = ULP_FAST_HOLD;  // reacquire at full rate
   }
+  if (fast_hold > 0) fast_hold--;
   __asm__ __volatile__("" ::: "memory");
   counter.sequence++;
   __asm__ __volatile__("" ::: "memory");

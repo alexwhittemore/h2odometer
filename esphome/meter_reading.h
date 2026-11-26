@@ -55,7 +55,25 @@ inline const char *reading_status_text(float code) {
     case 3: return "Total set and calibration updated";
     case 4: return "Total set; water was flowing, so calibration was not changed";
     case 5: return "Total set; reading didn't fit the earlier ones, so the calibration baseline restarted";
+    case 6: return "Total set; two readings in a row agreed on a different volume per cycle, which replaced it";
     case -1: return "Not applied: invalid reading, or no magnetic calibration";
+    default: return "Unknown status";
+  }
+}
+
+// Describes the sensor's magnetic calibration status code (sensor.yaml).
+inline const char *magnetic_status_text(float code) {
+  if (!std::isfinite(code)) return "No result from the sensor yet";
+  switch (int(code)) {
+    case 0: return "Not calibrated";
+    case 1: return "Capturing: run water";
+    case 2: return "Calibrated";
+    case 3: return "Sensor disturbed or moved: counting paused until it relearns";
+    case 4: return "Waiting for water to flow to relearn the magnetic field";
+    case 5: return "Relearned automatically; total unverified until the next meter reading";
+    case 6: return "Disturbance over; previous calibration still fits. Total unverified until the next meter reading";
+    case -1: return "Capture failed: too little or unsuitable signal";
+    case -2: return "Capture timed out";
     default: return "Unknown status";
   }
 }

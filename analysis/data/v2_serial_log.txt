@@ -1,0 +1,874 @@
+[  18.63] ESP-ROM:esp32s3-20210327
+[  18.63] Build:Mar 27 2021
+[  18.63] rst:0x5 (DSLEEP),boot:0x29 (SPI_FAST_FLASH_BOOT)
+[  18.63] pro cpu reset by JTAG
+[  18.63] SPIWP:0xee
+[  18.63] mode:DIO, clock div:1
+[  18.63] load:0x3fce2820,len:0x13d0
+[  18.63] load:0x403c8700,len:0xcb4
+[  18.63] load:0x403cb700,len:0x2f28
+[  18.63] entry 0x403c8914
+[  18.63] I (26) boot: ESP-IDF v5.5.6 2nd stage bootloader
+[  18.63] I (27) boot: chip revision: v0.2
+[  18.63] I (27) boot.esp32s3: Boot SPI Speed : 80MHz
+[  18.63] I (27) boot.esp32s3: SPI Mode       : DIO
+[  18.63] I (30) boot.esp32s3: SPI Flash Size : 8MB
+[  18.63] I (34) boot: Partition Table:
+[  18.63] I (37) boot: ## Label            Usage          Type ST Offset   Length
+[  18.63] I (43) boot:  0 otadata          OTA data         01 00 00009000 00002000
+[  18.63] I (49) boot:  1 phy_init         RF data          01 01 0000b000 00001000
+[  18.63] I (56) boot:  2 app0             OTA app          00 10 00010000 001c0000
+[  18.63] I (62) boot:  3 app1             OTA app          00 11 001d0000 001c0000
+[  18.63] I (69) boot:  4 nvs              WiFi data        01 02 00390000 00070000
+[  18.63] I (76) esp_image: segment 0: paddr=00010020 vaddr=3c0c0020 size=228c0h (141504) map
+[  18.63] I (108) esp_image: segment 1: paddr=000328e8 vaddr=3fc96e00 size=04c08h ( 19464) load
+[  18.63] I (113) esp_image: segment 2: paddr=000374f8 vaddr=40374000 size=08b20h ( 35616) load
+[  18.63] I (121) esp_image: segment 3: paddr=00040020 vaddr=42000020 size=b10ech (725228) map
+[  18.63] I (251) esp_image: segment 4: paddr=000f1114 vaddr=4037cb20 size=0a1d8h ( 41432) load
+[  18.63] I (261) esp_image: segment 5: paddr=000fb2f4 vaddr=50001400 size=001ach (   428) 
+[  18.63] I (261) esp_image: segment 6: paddr=000fb4a8 vaddr=600fe000 size=00060h (    96) 
+[  18.63] I (272) boot: Loaded app from partition at offset 0x10000
+[  18.63] [0;32m[I][logger:136]: Log initialized[0m
+[  18.63] [0;35m[C][safe_mode:205]: Unsuccessful boot attempts: 0[0m
+[  18.63] [0;36m[D][preferences:255]: Writing 1 items: 0 cached, 1 written, 0 failed[0m
+[  18.63] [0;32m[I][app:073]: Running through setup()[0m
+[  18.63] [0;32m[I][version:032]: firmware 0.4.1 (v2-adaptive)[0m
+[  18.63] [0;32m[I][i2c:307]: Performing bus recovery[0m
+[  18.63] [0;36m[D][spi_device:410]: mode 0, data_rate 8000kHz[0m
+[  19.14] [0;36m[D][deep_sleep:026]: Not scheduling; no run duration configured[0m
+[  19.14] [0;32m[I][lp:097]: resume=1 ready=1[0m
+[  19.14] [0;36m[D][battery:805]: sample 4.028 V at 131 ms (reporting 4.327 V)[0m
+[  19.14] [0;32m[I][app:130]: setup() finished successfully![0m
+[  19.64] [0;33m[W][component:446]: packet_transport took a long time for an operation (710 ms), max is 50 ms[0m
+[  19.64] [0;32m[I][app:163]: ESPHome version 2026.11.0 compiled on 2026-11-26 09:48:36 -0800[0m
+[  19.64] [0;32m[I][app:165]: Project lora-water-meter.sensor version 0.4.1[0m
+[  19.64] [0;32m[I][app:170]: ESP32 Chip: ESP32-S3 rev0.2, 2 core(s)[0m
+[  19.64] [0;33m[W][app:188]: Set flash_chip: generic under esp32 > framework > advanced to save IRAM[0m
+[  19.64] [0;35m[C][logger:329]: Logger:
+[  19.64]   Max Level: DEBUG
+[  19.64]   Initial Level: DEBUG[0m
+[  19.64] [0;35m[C][logger:336]:   Log Baud Rate: 115200
+[  19.64]   Hardware UART: UART0[0m
+[  19.64] [0;35m[C][logger:345]:   Task Log Buffer Size: 768 bytes[0m
+[  19.64] [0;35m[C][spi:076]: SPI bus:[0m
+[  19.64] [0;35m[C][spi:137]:   CLK Pin: GPIO9[0m
+[  19.64] [0;35m[C][spi:137]:   SDI Pin: GPIO11[0m
+[  19.64] [0;35m[C][spi:137]:   SDO Pin: GPIO10[0m
+[  19.64] [0;35m[C][spi:087]:   Using HW SPI: SPI2_HOST[0m
+[  19.64] [0;35m[C][i2c:174]: I2C Bus:[0m
+[  19.64] [0;35m[C][i2c:175]:   SDA Pin: GPIO17
+[  19.64]   SCL Pin: GPIO18
+[  19.64]   Frequency: 400000 Hz[0m
+[  19.64] [0;35m[C][i2c:191]:   Recovery: bus successfully recovered[0m
+[  19.64] [0;35m[C][esp32_ulp:063]: ESP32 ULP:
+[  19.64]   Coprocessor: ULP RISC-V
+[  19.64]   Program size: 2660 bytes
+[  19.64]   Wakeup period: 8300 us
+[  19.64]   Run on boot: NO
+[  19.64]   Wakeup from sleep: YES
+[  19.64]   Loaded: YES[0m
+[  19.64] [0;35m[C][gpio.output:009]: Binary Output:[0m
+[  19.64] [0;35m[C][gpio.output:137]:   Pin: GPIO36[0m
+[  19.64] [0;35m[C][template.sensor:017]: Template Sensor 'mag_x'
+[  19.64]   State Class: ''
+[  19.64]   Unit of Measurement: ''
+[  19.64]   Accuracy Decimals: 1[0m
+[  19.64] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  19.64] [0;35m[C][template.sensor:017]: Template Sensor 'mag_y'
+[  19.64]   State Class: ''
+[  19.64]   Unit of Measurement: ''
+[  19.64]   Accuracy Decimals: 1[0m
+[  19.64] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  19.64] [0;35m[C][template.sensor:017]: Template Sensor 'mag_z'
+[  19.64]   State Class: ''
+[  19.64]   Unit of Measurement: ''
+[  19.64]   Accuracy Decimals: 1[0m
+[  19.64] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  19.64] [0;35m[C][template.sensor:017]: Template Sensor 'tx_cycles'
+[  19.64]   State Class: ''
+[  19.64]   Unit of Measurement: ''
+[  19.64]   Accuracy Decimals: 1[0m
+[  19.64] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  19.64] [0;35m[C][template.sensor:017]: Template Sensor 'tx_cal_status'
+[  19.64]   State Class: ''
+[  19.64]   Unit of Measurement: ''
+[  19.64]   Accuracy Decimals: 1[0m
+[  19.64] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  19.64] [0;35m[C][template.sensor:017]: Template Sensor 'tx_samples'
+[  19.64]   State Class: ''
+[  19.64]   Unit of Measurement: ''
+[  19.64]   Accuracy Decimals: 1[0m
+[  19.64] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  19.64] [0;35m[C][template.sensor:017]: Template Sensor 'battery_percent'
+[  19.64]   State Class: ''
+[  19.64]   Unit of Measurement: ''
+[  19.64]   Accuracy Decimals: 1[0m
+[  19.64] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  19.64] [0;35m[C][template.sensor:017]: Template Sensor 'tx_development_status'
+[  19.64]   State Class: ''
+[  19.64]   Unit of Measurement: ''
+[  19.64]   Accuracy Decimals: 1[0m
+[  20.14] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  20.14] [0;35m[C][template.sensor:017]: Template Sensor 'tx_water_total'
+[  20.14]   State Class: ''
+[  20.14]   Unit of Measurement: ''
+[  20.14]   Accuracy Decimals: 1[0m
+[  20.14] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  20.14] [0;35m[C][template.sensor:017]: Template Sensor 'tx_volume_factor'
+[  20.14]   State Class: ''
+[  20.14]   Unit of Measurement: ''
+[  20.14]   Accuracy Decimals: 1[0m
+[  20.14] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  20.14] [0;35m[C][template.sensor:017]: Template Sensor 'tx_volume_status'
+[  20.14]   State Class: ''
+[  20.14]   Unit of Measurement: ''
+[  20.14]   Accuracy Decimals: 1[0m
+[  20.14] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  20.14] [0;35m[C][template.sensor:017]: Template Sensor 'tx_flow_rate'
+[  20.14]   State Class: ''
+[  20.14]   Unit of Measurement: ''
+[  20.14]   Accuracy Decimals: 1[0m
+[  20.14] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  20.14] [0;35m[C][template.sensor:017]: Template Sensor 'tx_reading_ack'
+[  20.14]   State Class: ''
+[  20.14]   Unit of Measurement: ''
+[  20.14]   Accuracy Decimals: 1[0m
+[  20.14] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  20.14] [0;35m[C][template.sensor:017]: Template Sensor 'tx_fw_version'
+[  20.14]   State Class: ''
+[  20.14]   Unit of Measurement: ''
+[  20.14]   Accuracy Decimals: 1[0m
+[  20.14] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  20.14] [0;35m[C][template.sensor:017]: Template Sensor 'tx_fw_commit_high'
+[  20.14]   State Class: ''
+[  20.14]   Unit of Measurement: ''
+[  20.14]   Accuracy Decimals: 1[0m
+[  20.14] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  20.14] [0;35m[C][template.sensor:017]: Template Sensor 'tx_fw_commit_low'
+[  20.14]   State Class: ''
+[  20.14]   Unit of Measurement: ''
+[  20.14]   Accuracy Decimals: 1[0m
+[  20.14] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  20.14] [0;35m[C][template.sensor:017]: Template Sensor 'tx_heartbeat'
+[  20.14]   State Class: ''
+[  20.14]   Unit of Measurement: ''
+[  20.14]   Accuracy Decimals: 1[0m
+[  20.14] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  20.14] [0;35m[C][template.sensor:017]: Template Sensor 'tx_ulp_health'
+[  20.14]   State Class: ''
+[  20.14]   Unit of Measurement: ''
+[  20.14]   Accuracy Decimals: 1[0m
+[  20.14] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  20.14] [0;35m[C][template.sensor:017]: Template Sensor 'tx_ulp_rejected'
+[  20.14]   State Class: ''
+[  20.14]   Unit of Measurement: ''
+[  20.14]   Accuracy Decimals: 1[0m
+[  20.14] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  20.14] [0;35m[C][template.sensor:017]: Template Sensor 'tx_ulp_read_errors'
+[  20.14]   State Class: ''
+[  20.14]   Unit of Measurement: ''
+[  20.14]   Accuracy Decimals: 1[0m
+[  20.14] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  20.14] [0;35m[C][template.sensor:017]: Template Sensor 'tx_ulp_sample_rate'
+[  20.14]   State Class: ''
+[  20.14]   Unit of Measurement: ''
+[  20.14]   Accuracy Decimals: 1[0m
+[  20.14] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  20.14] [0;35m[C][template.sensor:017]: Template Sensor 'battery_volts'
+[  20.14]   State Class: ''
+[  20.14]   Unit of Measurement: ''
+[  20.14]   Accuracy Decimals: 1[0m
+[  20.14] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  20.14] [0;35m[C][switch.gpio:105]: GPIO Switch 'adc_enable'
+[  20.14]   Restore Mode: always ON[0m
+[  20.14] [0;35m[C][switch.gpio:137]:   Pin: GPIO37[0m
+[  20.14] [0;35m[C][adc:017]: ADC Sensor 'battery_adc'
+[  20.14]   State Class: 'measurement'
+[  20.14]   Unit of Measurement: 'V'
+[  20.14]   Accuracy Decimals: 2[0m
+[  20.14] [0;35m[C][adc:207]:   Device Class: 'voltage'[0m
+[  20.14] [0;35m[C][adc:137]:   Pin: GPIO1[0m
+[  20.14] [0;35m[C][adc:131]:   Channel:       0
+[  20.14]   Unit:          ADC1
+[  20.14]   Attenuation:   12 dB
+[  20.14]   Samples:       1
+[  20.14]   Sampling mode: average
+[  20.14]   Setup Status:
+[  20.14]     Handle Init:  OK
+[  20.14]     Config:       OK
+[  20.14]     Calibration:  OK
+[  20.14]     Overall Init: OK[0m
+[  20.14] [0;35m[C][adc:365]:   Update Interval: never[0m
+[  20.14] [0;35m[C][sx126x:507]: SX126x:[0m
+[  20.14] [0;35m[C][sx126x:137]:   CS Pin: GPIO8[0m
+[  20.14] [0;35m[C][sx126x:137]:   BUSY Pin: GPIO13[0m
+[  20.14] [0;35m[C][sx126x:137]:   RST Pin: GPIO12[0m
+[  20.14] [0;35m[C][sx126x:137]:   DIO1 Pin: GPIO14[0m
+[  20.14] [0;35m[C][sx126x:512]:   HW Version: SX1261 V2D 2D02
+[  20.14]   Frequency: 915000000 Hz
+[  20.14]   Bandwidth: 125000 Hz
+[  20.14]   PA Power: 2 dBm
+[  20.14]   PA Ramp: 40 us
+[  20.14]   Payload Length: 0
+[  20.14]   CRC Enable: TRUE
+[  20.14]   Rx Start: TRUE[0m
+[  20.14] [0;35m[C][sx126x:552]:   Modulation: LORA
+[  20.14]   Spreading Factor: 7
+[  20.65]   Coding Rate: 4/5
+[  20.65]   Preamble Size: 8[0m
+[  20.65] [0;35m[C][sx126x:564]:   Whitening Enable: FALSE[0m
+[  20.65] [0;35m[C][ssd1306_i2c:020]: I2C SSD1306
+[  20.65]   Rotations: 0 °
+[  20.65]   Dimensions: 128px x 64px[0m
+[  20.65] [0;35m[C][ssd1306_i2c:021]:   Model: SSD1306 128x64
+[  20.65]   External VCC: NO
+[  20.65]   Flip X: YES
+[  20.65]   Flip Y: YES
+[  20.65]   Offset X: 0
+[  20.65]   Offset Y: 0
+[  20.65]   Inverted Color: NO[0m
+[  20.65] [0;35m[C][ssd1306_i2c:031]:   Address: 0x3C[0m
+[  20.65] [0;35m[C][ssd1306_i2c:137]:   Reset Pin: GPIO21[0m
+[  20.65] [0;35m[C][ssd1306_i2c:365]:   Update Interval: never[0m
+[  20.65] [0;35m[C][network:050]: Network:
+[  20.65]   TCP send buffer: 5760 bytes[0m
+[  20.65] [0;35m[C][captive_portal:134]: Captive Portal:[0m
+[  20.65] [0;35m[C][wifi:1771]: WiFi:
+[  20.65]   Local MAC: 68:EE:8F:6B:E4:B8
+[  20.65]   Connected: NO[0m
+[  20.65] [0;35m[C][wifi:1777]:   Disabled[0m
+[  20.65] [0;35m[C][web_server:541]: Web Server:
+[  20.65]   Address: water-meter-sensor.local:80[0m
+[  20.65] [0;35m[C][esphome.ota:132]: Over-The-Air updates:
+[  20.65]   Address: water-meter-sensor.local:3232
+[  20.65]   Version: 2[0m
+[  20.65] [0;35m[C][esphome.ota:156]:   Password configured[0m
+[  20.65] [0;35m[C][safe_mode:058]: Safe Mode:
+[  20.65]   Successful after: 60s
+[  20.65]   Invoke after: 10 attempts
+[  20.65]   Duration: 300s[0m
+[  20.65] [0;35m[C][safe_mode:075]:   Bootloader rollback: support unknown[0m
+[  20.65] [0;35m[C][packet_transport:547]: Packet Transport:
+[  20.65]   Platform: sx126x
+[  20.65]   Max Packet Size: 255
+[  20.65]   Encrypted: YES
+[  20.65]   Ping-pong: NO[0m
+[  20.65] [0;35m[C][packet_transport:557]:   Sensor: battery_volts[0m
+[  20.65] [0;35m[C][packet_transport:557]:   Sensor: tx_cycles[0m
+[  20.65] [0;35m[C][packet_transport:557]:   Sensor: tx_cal_status[0m
+[  20.65] [0;35m[C][packet_transport:557]:   Sensor: tx_samples[0m
+[  20.65] [0;35m[C][packet_transport:557]:   Sensor: battery_percent[0m
+[  20.65] [0;35m[C][packet_transport:557]:   Sensor: tx_development_status[0m
+[  20.65] [0;35m[C][packet_transport:557]:   Sensor: tx_water_total[0m
+[  20.65] [0;35m[C][packet_transport:557]:   Sensor: tx_volume_status[0m
+[  20.65] [0;35m[C][packet_transport:557]:   Sensor: tx_reading_ack[0m
+[  20.65] [0;35m[C][packet_transport:557]:   Sensor: tx_volume_factor[0m
+[  20.65] [0;35m[C][packet_transport:557]:   Sensor: tx_flow_rate[0m
+[  20.65] [0;35m[C][packet_transport:557]:   Sensor: tx_ulp_health[0m
+[  20.65] [0;35m[C][packet_transport:557]:   Sensor: tx_ulp_rejected[0m
+[  20.65] [0;35m[C][packet_transport:557]:   Sensor: tx_ulp_read_errors[0m
+[  20.65] [0;35m[C][packet_transport:557]:   Sensor: tx_ulp_sample_rate[0m
+[  20.65] [0;35m[C][packet_transport:557]:   Sensor: tx_fw_version[0m
+[  20.65] [0;35m[C][packet_transport:557]:   Sensor: tx_fw_commit_high[0m
+[  20.65] [0;35m[C][packet_transport:557]:   Sensor: tx_fw_commit_low[0m
+[  20.65] [0;35m[C][packet_transport:557]:   Sensor: tx_heartbeat[0m
+[  20.65] [0;35m[C][packet_transport:566]:   Remote host: water-meter-base[0m
+[  20.65] [0;35m[C][packet_transport:567]:     Encrypted: YES[0m
+[  20.65] [0;35m[C][packet_transport:572]:     Sensor: requested_reading_id[0m
+[  20.65] [0;35m[C][packet_transport:572]:     Sensor: requested_reading_thousandths[0m
+[  20.65] [0;35m[C][packet_transport:572]:     Sensor: requested_reading_whole[0m
+[  20.65] [0;35m[C][packet_transport:580]:     Binary Sensor: requested_calibration[0m
+[  20.65] [0;35m[C][packet_transport:580]:     Binary Sensor: requested_development[0m
+[  20.65] [0;35m[C][web_server.ota:245]: Web Server OTA[0m
+[  20.65] [0;35m[C][mdns:336]: mDNS:
+[  20.65]   Hostname: water-meter-sensor[0m
+[  20.65] [0;35m[C][deep_sleep:031]: Deep sleep:[0m
+[  20.65] [0;35m[C][deep_sleep:034]:   Sleep Duration: 10000 ms[0m
+[  21.65] [0;36m[D][lp:618]: sleeping: dev_req=-1 dev_inh=0 cal_req=-1 cal_inh=0[0m
+[  21.65] [0;32m[I][deep_sleep:057]: Beginning sleep[0m
+[  21.65] [0;32m[I][deep_sleep:059]: Sleeping for 26786000us[0m
+[  21.65] [0;36m[D][preferences:255]: Writing 2 items: 0 cached, 2 written, 0 failed[0m
+[  48.33] ESP-ROM:esp32s3-20210327
+[  48.33] Build:Mar 27 2021
+[  48.33] rst:0x5 (DSLEEP),boot:0x29 (SPI_FAST_FLASH_BOOT)
+[  48.33] pro cpu reset by JTAG
+[  48.33] SPIWP:0xee
+[  48.33] mode:DIO, clock div:1
+[  48.33] load:0x3fce2820,len:0x13d0
+[  48.33] load:0x403c8700,len:0xcb4
+[  48.33] load:0x403cb700,len:0x2f28
+[  48.33] entry 0x403c8914
+[  48.33] I (26) boot: ESP-IDF v5.5.6 2nd stage bootloader
+[  48.33] I (27) boot: chip revision: v0.2
+[  48.33] I (27) boot.esp32s3: Boot SPI Speed : 80MHz
+[  48.33] I (27) boot.esp32s3: SPI Mode       : DIO
+[  48.33] I (30) boot.esp32s3: SPI Flash Size : 8MB
+[  48.33] I (34) boot: Partition Table:
+[  48.33] I (37) boot: ## Label            Usage          Type ST Offset   Length
+[  48.33] I (43) boot:  0 otadata          OTA data         01 00 00009000 00002000
+[  48.33] I (49) boot:  1 phy_init         RF data          01 01 0000b000 00001000
+[  48.33] I (56) boot:  2 app0             OTA app          00 10 00010000 001c0000
+[  48.33] I (62) boot:  3 app1             OTA app          00 11 001d0000 001c0000
+[  48.33] I (69) boot:  4 nvs              WiFi data        01 02 00390000 00070000
+[  48.33] I (76) esp_image: segment 0: paddr=00010020 vaddr=3c0c0020 size=228c0h (141504) map
+[  48.33] I (108) esp_image: segment 1: paddr=000328e8 vaddr=3fc96e00 size=04c08h ( 19464) load
+[  48.33] I (113) esp_image: segment 2: paddr=000374f8 vaddr=40374000 size=08b20h ( 35616) load
+[  48.33] I (121) esp_image: segment 3: paddr=00040020 vaddr=42000020 size=b10ech (725228) map
+[  48.83] I (251) esp_image: segment 4: paddr=000f1114 vaddr=4037cb20 size=0a1d8h ( 41432) load
+[  48.83] I (261) esp_image: segment 5: paddr=000fb2f4 vaddr=50001400 size=001ach (   428) 
+[  48.83] I (261) esp_image: segment 6: paddr=000fb4a8 vaddr=600fe000 size=00060h (    96) 
+[  48.83] I (272) boot: Loaded app from partition at offset 0x10000
+[  48.83] [0;32m[I][logger:136]: Log initialized[0m
+[  48.83] [0;35m[C][safe_mode:205]: Unsuccessful boot attempts: 0[0m
+[  48.83] [0;36m[D][preferences:255]: Writing 1 items: 0 cached, 1 written, 0 failed[0m
+[  48.83] [0;32m[I][app:073]: Running through setup()[0m
+[  48.83] [0;32m[I][version:032]: firmware 0.4.1 (v2-adaptive)[0m
+[  48.83] [0;32m[I][i2c:307]: Performing bus recovery[0m
+[  48.83] [0;36m[D][spi_device:410]: mode 0, data_rate 8000kHz[0m
+[  48.83] [0;36m[D][deep_sleep:026]: Not scheduling; no run duration configured[0m
+[  48.83] [0;32m[I][lp:097]: resume=1 ready=1[0m
+[  48.83] [0;36m[D][battery:805]: sample 3.993 V at 131 ms (reporting 4.327 V)[0m
+[  48.83] [0;32m[I][app:130]: setup() finished successfully![0m
+[  49.33] [0;33m[W][component:446]: packet_transport took a long time for an operation (710 ms), max is 50 ms[0m
+[  49.33] [0;32m[I][app:163]: ESPHome version 2026.11.0 compiled on 2026-11-26 09:48:36 -0800[0m
+[  49.33] [0;32m[I][app:165]: Project lora-water-meter.sensor version 0.4.1[0m
+[  49.69] [0;32m[I][app:170]: ESP32 Chip: ESP32-S3 rev0.2, 2 core(s)[0m
+[  49.69] [0;33m[W][app:188]: Set flash_chip: generic under esp32 > framework > advanced to save IRAM[0m
+[  49.69] [0;35m[C][logger:329]: Logger:
+[  49.69]   Max Level: DEBUG
+[  49.69]   Initial Level: DEBUG[0m
+[  49.69] [0;35m[C][logger:336]:   Log Baud Rate: 115200
+[  49.69]   Hardware UART: UART0[0m
+[  49.69] [0;35m[C][logger:345]:   Task Log Buffer Size: 768 bytes[0m
+[  49.69] [0;35m[C][spi:076]: SPI bus:[0m
+[  49.69] [0;35m[C][spi:137]:   CLK Pin: GPIO9[0m
+[  49.69] [0;35m[C][spi:137]:   SDI Pin: GPIO11[0m
+[  49.69] [0;35m[C][spi:137]:   SDO Pin: GPIO10[0m
+[  49.69] [0;35m[C][spi:087]:   Using HW SPI: SPI2_HOST[0m
+[  49.69] [0;35m[C][i2c:174]: I2C Bus:[0m
+[  49.69] [0;35m[C][i2c:175]:   SDA Pin: GPIO17
+[  49.69]   SCL Pin: GPIO18
+[  49.69]   Frequency: 400000 Hz[0m
+[  49.69] [0;35m[C][i2c:191]:   Recovery: bus successfully recovered[0m
+[  49.69] [0;35m[C][esp32_ulp:063]: ESP32 ULP:
+[  49.69]   Coprocessor: ULP RISC-V
+[  49.69]   Program size: 2660 bytes
+[  49.69]   Wakeup period: 8300 us
+[  49.69]   Run on boot: NO
+[  49.69]   Wakeup from sleep: YES
+[  49.69]   Loaded: YES[0m
+[  49.69] [0;35m[C][gpio.output:009]: Binary Output:[0m
+[  49.69] [0;35m[C][gpio.output:137]:   Pin: GPIO36[0m
+[  49.69] [0;35m[C][template.sensor:017]: Template Sensor 'mag_x'
+[  49.69]   State Class: ''
+[  49.69]   Unit of Measurement: ''
+[  49.69]   Accuracy Decimals: 1[0m
+[  49.69] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  49.69] [0;35m[C][template.sensor:017]: Template Sensor 'mag_y'
+[  49.69]   State Class: ''
+[  49.69]   Unit of Measurement: ''
+[  49.69]   Accuracy Decimals: 1[0m
+[  49.69] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  49.69] [0;35m[C][template.sensor:017]: Template Sensor 'mag_z'
+[  49.69]   State Class: ''
+[  49.69]   Unit of Measurement: ''
+[  49.69]   Accuracy Decimals: 1[0m
+[  49.69] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  49.69] [0;35m[C][template.sensor:017]: Template Sensor 'tx_cycles'
+[  49.69]   State Class: ''
+[  49.69]   Unit of Measurement: ''
+[  49.69]   Accuracy Decimals: 1[0m
+[  49.69] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  49.69] [0;35m[C][template.sensor:017]: Template Sensor 'tx_cal_status'
+[  49.69]   State Class: ''
+[  49.69]   Unit of Measurement: ''
+[  49.69]   Accuracy Decimals: 1[0m
+[  49.69] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  49.69] [0;35m[C][template.sensor:017]: Template Sensor 'tx_samples'
+[  49.69]   State Class: ''
+[  49.69]   Unit of Measurement: ''
+[  49.69]   Accuracy Decimals: 1[0m
+[  49.69] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  49.69] [0;35m[C][template.sensor:017]: Template Sensor 'battery_percent'
+[  49.69]   State Class: ''
+[  49.69]   Unit of Measurement: ''
+[  49.69]   Accuracy Decimals: 1[0m
+[  49.69] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  49.69] [0;35m[C][template.sensor:017]: Template Sensor 'tx_development_status'
+[  49.69]   State Class: ''
+[  49.69]   Unit of Measurement: ''
+[  49.69]   Accuracy Decimals: 1[0m
+[  49.69] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  49.69] [0;35m[C][template.sensor:017]: Template Sensor 'tx_water_total'
+[  49.69]   State Class: ''
+[  49.69]   Unit of Measurement: ''
+[  49.69]   Accuracy Decimals: 1[0m
+[  49.69] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  49.69] [0;35m[C][template.sensor:017]: Template Sensor 'tx_volume_factor'
+[  49.69]   State Class: ''
+[  49.69]   Unit of Measurement: ''
+[  49.69]   Accuracy Decimals: 1[0m
+[  49.69] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  49.69] [0;35m[C][template.sensor:017]: Template Sensor 'tx_volume_status'
+[  49.69]   State Class: ''
+[  49.69]   Unit of Measurement: ''
+[  49.69]   Accuracy Decimals: 1[0m
+[  49.69] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  49.69] [0;35m[C][template.sensor:017]: Template Sensor 'tx_flow_rate'
+[  49.69]   State Class: ''
+[  49.69]   Unit of Measurement: ''
+[  49.69]   Accuracy Decimals: 1[0m
+[  49.69] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  49.69] [0;35m[C][template.sensor:017]: Template Sensor 'tx_reading_ack'
+[  49.69]   State Class: ''
+[  49.69]   Unit of Measurement: ''
+[  49.69]   Accuracy Decimals: 1[0m
+[  49.69] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  49.69] [0;35m[C][template.sensor:017]: Template Sensor 'tx_fw_version'
+[  49.69]   State Class: ''
+[  49.69]   Unit of Measurement: ''
+[  49.69]   Accuracy Decimals: 1[0m
+[  49.69] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  49.69] [0;35m[C][template.sensor:017]: Template Sensor 'tx_fw_commit_high'
+[  49.69]   State Class: ''
+[  49.69]   Unit of Measurement: ''
+[  49.69]   Accuracy Decimals: 1[0m
+[  49.69] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  49.69] [0;35m[C][template.sensor:017]: Template Sensor 'tx_fw_commit_low'
+[  49.69]   State Class: ''
+[  50.19]   Unit of Measurement: ''
+[  50.19]   Accuracy Decimals: 1[0m
+[  50.19] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  50.19] [0;35m[C][template.sensor:017]: Template Sensor 'tx_heartbeat'
+[  50.19]   State Class: ''
+[  50.19]   Unit of Measurement: ''
+[  50.19]   Accuracy Decimals: 1[0m
+[  50.19] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  50.19] [0;35m[C][template.sensor:017]: Template Sensor 'tx_ulp_health'
+[  50.19]   State Class: ''
+[  50.19]   Unit of Measurement: ''
+[  50.19]   Accuracy Decimals: 1[0m
+[  50.19] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  50.19] [0;35m[C][template.sensor:017]: Template Sensor 'tx_ulp_rejected'
+[  50.19]   State Class: ''
+[  50.19]   Unit of Measurement: ''
+[  50.19]   Accuracy Decimals: 1[0m
+[  50.19] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  50.19] [0;35m[C][template.sensor:017]: Template Sensor 'tx_ulp_read_errors'
+[  50.19]   State Class: ''
+[  50.19]   Unit of Measurement: ''
+[  50.19]   Accuracy Decimals: 1[0m
+[  50.19] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  50.19] [0;35m[C][template.sensor:017]: Template Sensor 'tx_ulp_sample_rate'
+[  50.19]   State Class: ''
+[  50.19]   Unit of Measurement: ''
+[  50.19]   Accuracy Decimals: 1[0m
+[  50.19] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  50.19] [0;35m[C][template.sensor:017]: Template Sensor 'battery_volts'
+[  50.19]   State Class: ''
+[  50.19]   Unit of Measurement: ''
+[  50.19]   Accuracy Decimals: 1[0m
+[  50.19] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  50.19] [0;35m[C][switch.gpio:105]: GPIO Switch 'adc_enable'
+[  50.19]   Restore Mode: always ON[0m
+[  50.19] [0;35m[C][switch.gpio:137]:   Pin: GPIO37[0m
+[  50.19] [0;35m[C][adc:017]: ADC Sensor 'battery_adc'
+[  50.19]   State Class: 'measurement'
+[  50.19]   Unit of Measurement: 'V'
+[  50.19]   Accuracy Decimals: 2[0m
+[  50.19] [0;35m[C][adc:207]:   Device Class: 'voltage'[0m
+[  50.19] [0;35m[C][adc:137]:   Pin: GPIO1[0m
+[  50.19] [0;35m[C][adc:131]:   Channel:       0
+[  50.19]   Unit:          ADC1
+[  50.19]   Attenuation:   12 dB
+[  50.19]   Samples:       1
+[  50.19]   Sampling mode: average
+[  50.19]   Setup Status:
+[  50.19]     Handle Init:  OK
+[  50.19]     Config:       OK
+[  50.19]     Calibration:  OK
+[  50.19]     Overall Init: OK[0m
+[  50.19] [0;35m[C][adc:365]:   Update Interval: never[0m
+[  50.19] [0;35m[C][sx126x:507]: SX126x:[0m
+[  50.19] [0;35m[C][sx126x:137]:   CS Pin: GPIO8[0m
+[  50.19] [0;35m[C][sx126x:137]:   BUSY Pin: GPIO13[0m
+[  50.19] [0;35m[C][sx126x:137]:   RST Pin: GPIO12[0m
+[  50.19] [0;35m[C][sx126x:137]:   DIO1 Pin: GPIO14[0m
+[  50.19] [0;35m[C][sx126x:512]:   HW Version: SX1261 V2D 2D02
+[  50.19]   Frequency: 915000000 Hz
+[  50.19]   Bandwidth: 125000 Hz
+[  50.19]   PA Power: 2 dBm
+[  50.19]   PA Ramp: 40 us
+[  50.19]   Payload Length: 0
+[  50.19]   CRC Enable: TRUE
+[  50.19]   Rx Start: TRUE[0m
+[  50.19] [0;35m[C][sx126x:552]:   Modulation: LORA
+[  50.19]   Spreading Factor: 7
+[  50.19]   Coding Rate: 4/5
+[  50.19]   Preamble Size: 8[0m
+[  50.19] [0;35m[C][sx126x:564]:   Whitening Enable: FALSE[0m
+[  50.19] [0;35m[C][ssd1306_i2c:020]: I2C SSD1306
+[  50.19]   Rotations: 0 °
+[  50.19]   Dimensions: 128px x 64px[0m
+[  50.19] [0;35m[C][ssd1306_i2c:021]:   Model: SSD1306 128x64
+[  50.19]   External VCC: NO
+[  50.19]   Flip X: YES
+[  50.19]   Flip Y: YES
+[  50.19]   Offset X: 0
+[  50.19]   Offset Y: 0
+[  50.19]   Inverted Color: NO[0m
+[  50.19] [0;35m[C][ssd1306_i2c:031]:   Address: 0x3C[0m
+[  50.19] [0;35m[C][ssd1306_i2c:137]:   Reset Pin: GPIO21[0m
+[  50.19] [0;35m[C][ssd1306_i2c:365]:   Update Interval: never[0m
+[  50.19] [0;35m[C][network:050]: Network:
+[  50.19]   TCP send buffer: 5760 bytes[0m
+[  50.19] [0;35m[C][captive_portal:134]: Captive Portal:[0m
+[  50.19] [0;35m[C][wifi:1771]: WiFi:
+[  50.19]   Local MAC: 68:EE:8F:6B:E4:B8
+[  50.19]   Connected: NO[0m
+[  50.19] [0;35m[C][wifi:1777]:   Disabled[0m
+[  50.19] [0;35m[C][web_server:541]: Web Server:
+[  50.19]   Address: water-meter-sensor.local:80[0m
+[  50.19] [0;35m[C][esphome.ota:132]: Over-The-Air updates:
+[  50.19]   Address: water-meter-sensor.local:3232
+[  50.19]   Version: 2[0m
+[  50.19] [0;35m[C][esphome.ota:156]:   Password configured[0m
+[  50.19] [0;35m[C][safe_mode:058]: Safe Mode:
+[  50.19]   Successful after: 60s
+[  50.19]   Invoke after: 10 attempts
+[  50.19]   Duration: 300s[0m
+[  50.19] [0;35m[C][safe_mode:075]:   Bootloader rollback: support unknown[0m
+[  50.19] [0;35m[C][packet_transport:547]: Packet Transport:
+[  50.19]   Platform: sx126x
+[  50.19]   Max Packet Size: 255
+[  50.19]   Encrypted: YES
+[  50.19]   Ping-pong: NO[0m
+[  50.19] [0;35m[C][packet_transport:557]:   Sensor: battery_volts[0m
+[  50.69] [0;35m[C][packet_transport:557]:   Sensor: tx_cycles[0m
+[  50.69] [0;35m[C][packet_transport:557]:   Sensor: tx_cal_status[0m
+[  50.69] [0;35m[C][packet_transport:557]:   Sensor: tx_samples[0m
+[  50.69] [0;35m[C][packet_transport:557]:   Sensor: battery_percent[0m
+[  50.69] [0;35m[C][packet_transport:557]:   Sensor: tx_development_status[0m
+[  50.69] [0;35m[C][packet_transport:557]:   Sensor: tx_water_total[0m
+[  50.69] [0;35m[C][packet_transport:557]:   Sensor: tx_volume_status[0m
+[  50.69] [0;35m[C][packet_transport:557]:   Sensor: tx_reading_ack[0m
+[  50.69] [0;35m[C][packet_transport:557]:   Sensor: tx_volume_factor[0m
+[  50.69] [0;35m[C][packet_transport:557]:   Sensor: tx_flow_rate[0m
+[  50.69] [0;35m[C][packet_transport:557]:   Sensor: tx_ulp_health[0m
+[  50.69] [0;35m[C][packet_transport:557]:   Sensor: tx_ulp_rejected[0m
+[  50.70] [0;35m[C][packet_transport:557]:   Sensor: tx_ulp_read_errors[0m
+[  50.70] [0;35m[C][packet_transport:557]:   Sensor: tx_ulp_sample_rate[0m
+[  50.70] [0;35m[C][packet_transport:557]:   Sensor: tx_fw_version[0m
+[  50.70] [0;35m[C][packet_transport:557]:   Sensor: tx_fw_commit_high[0m
+[  50.70] [0;35m[C][packet_transport:557]:   Sensor: tx_fw_commit_low[0m
+[  50.70] [0;35m[C][packet_transport:557]:   Sensor: tx_heartbeat[0m
+[  50.70] [0;35m[C][packet_transport:566]:   Remote host: water-meter-base[0m
+[  50.70] [0;35m[C][packet_transport:567]:     Encrypted: YES[0m
+[  50.70] [0;35m[C][packet_transport:572]:     Sensor: requested_reading_id[0m
+[  50.70] [0;35m[C][packet_transport:572]:     Sensor: requested_reading_thousandths[0m
+[  50.70] [0;35m[C][packet_transport:572]:     Sensor: requested_reading_whole[0m
+[  50.70] [0;35m[C][packet_transport:580]:     Binary Sensor: requested_calibration[0m
+[  50.70] [0;35m[C][packet_transport:580]:     Binary Sensor: requested_development[0m
+[  50.70] [0;35m[C][web_server.ota:245]: Web Server OTA[0m
+[  50.70] [0;35m[C][mdns:336]: mDNS:
+[  50.70]   Hostname: water-meter-sensor[0m
+[  50.70] [0;35m[C][deep_sleep:031]: Deep sleep:[0m
+[  50.70] [0;35m[C][deep_sleep:034]:   Sleep Duration: 10000 ms[0m
+[  50.70] [0;36m[D][lp:555]: awake: collecting=0 dev=0 cal_req=-1 dev_req=-1 cal_valid=1[0m
+[  50.70] [0;32m[I][lp:560]: raw=5,-32,-30 uT mirror=8989 cal_n=0 plot_n=0 ready=1[0m
+[  50.70] [0;32m[I][lp:564]: samples=8990 errors=0 rejected=1 cycles=-10499.5865 rate=97.22Hz[0m
+[  50.70] [0;32m[I][magcal:569]: valid=1 axes=0/1 center=15.44/-35.01/-32.78 radius=19.98/14.41/4.85 mode=0 disturbances=0 ready=0 status=0[0m
+[  51.70] [0;36m[D][lp:618]: sleeping: dev_req=-1 dev_inh=0 cal_req=-1 cal_inh=0[0m
+[  51.70] [0;32m[I][deep_sleep:057]: Beginning sleep[0m
+[  51.70] [0;32m[I][deep_sleep:059]: Sleeping for 26780000us[0m
+[  51.70] [0;36m[D][preferences:255]: Writing 1 items: 0 cached, 1 written, 0 failed[0m
+[  78.38] ESP-ROM:esp32s3-20210327
+[  78.38] Build:Mar 27 2021
+[  78.38] rst:0x5 (DSLEEP),boot:0x29 (SPI_FAST_FLASH_BOOT)
+[  78.38] pro cpu reset by JTAG
+[  78.38] SPIWP:0xee
+[  78.38] mode:DIO, clock div:1
+[  78.38] load:0x3fce2820,len:0x13d0
+[  78.38] load:0x403c8700,len:0xcb4
+[  78.38] load:0x403cb700,len:0x2f28
+[  78.38] entry 0x403c8914
+[  78.38] I (26) boot: ESP-IDF v5.5.6 2nd stage bootloader
+[  78.38] I (27) boot: chip revision: v0.2
+[  78.38] I (27) boot.esp32s3: Boot SPI Speed : 80MHz
+[  78.38] I (27) boot.esp32s3: SPI Mode       : DIO
+[  78.38] I (30) boot.esp32s3: SPI Flash Size : 8MB
+[  78.38] I (34) boot: Partition Table:
+[  78.38] I (37) boot: ## Label            Usage          Type ST Offset   Length
+[  78.38] I (43) boot:  0 otadata          OTA data         01 00 00009000 00002000
+[  78.38] I (49) boot:  1 phy_init         RF data          01 01 0000b000 00001000
+[  78.38] I (56) boot:  2 app0             OTA app          00 10 00010000 001c0000
+[  78.38] I (62) boot:  3 app1             OTA app          00 11 001d0000 001c0000
+[  78.38] I (69) boot:  4 nvs              WiFi data        01 02 00390000 00070000
+[  78.38] I (76) esp_image: segment 0: paddr=00010020 vaddr=3c0c0020 size=228c0h (141504) map
+[  78.38] I (108) esp_image: segment 1: paddr=000328e8 vaddr=3fc96e00 size=04c08h ( 19464) load
+[  78.38] I (113) esp_image: segment 2: paddr=000374f8 vaddr=40374000 size=08b20h ( 35616) load
+[  78.38] I (121) esp_image: segment 3: paddr=00040020 vaddr=42000020 size=b10ech (725228) map
+[  78.38] I (251) esp_image: segment 4: paddr=000f1114 vaddr=4037cb20 size=0a1d8h ( 41432) load
+[  78.38] I (261) esp_image: segment 5: paddr=000fb2f4 vaddr=50001400 size=001ach (   428) 
+[  78.38] I (261) esp_image: segment 6: paddr=000fb4a8 vaddr=600fe000 size=00060h (    96) 
+[  78.38] I (272) boot: Loaded app from partition at offset 0x10000
+[  78.89] [0;32m[I][logger:136]: Log initialized[0m
+[  78.89] [0;35m[C][safe_mode:205]: Unsuccessful boot attempts: 0[0m
+[  78.89] [0;36m[D][preferences:255]: Writing 1 items: 0 cached, 1 written, 0 failed[0m
+[  78.89] [0;32m[I][app:073]: Running through setup()[0m
+[  78.89] [0;32m[I][version:032]: firmware 0.4.1 (v2-adaptive)[0m
+[  78.89] [0;32m[I][i2c:307]: Performing bus recovery[0m
+[  78.89] [0;36m[D][spi_device:410]: mode 0, data_rate 8000kHz[0m
+[  78.89] [0;36m[D][deep_sleep:026]: Not scheduling; no run duration configured[0m
+[  78.89] [0;32m[I][lp:097]: resume=1 ready=1[0m
+[  78.89] [0;36m[D][battery:805]: sample 3.974 V at 131 ms (reporting 4.327 V)[0m
+[  78.89] [0;32m[I][app:130]: setup() finished successfully![0m
+[  79.39] [0;33m[W][component:446]: packet_transport took a long time for an operation (710 ms), max is 50 ms[0m
+[  79.39] [0;32m[I][app:163]: ESPHome version 2026.11.0 compiled on 2026-11-26 09:48:36 -0800[0m
+[  79.39] [0;32m[I][app:165]: Project lora-water-meter.sensor version 0.4.1[0m
+[  79.39] [0;32m[I][app:170]: ESP32 Chip: ESP32-S3 rev0.2, 2 core(s)[0m
+[  79.39] [0;33m[W][app:188]: Set flash_chip: generic under esp32 > framework > advanced to save IRAM[0m
+[  79.39] [0;35m[C][logger:329]: Logger:
+[  79.39]   Max Level: DEBUG
+[  79.39]   Initial Level: DEBUG[0m
+[  79.39] [0;35m[C][logger:336]:   Log Baud Rate: 115200
+[  79.39]   Hardware UART: UART0[0m
+[  79.39] [0;35m[C][logger:345]:   Task Log Buffer Size: 768 bytes[0m
+[  79.39] [0;35m[C][spi:076]: SPI bus:[0m
+[  79.39] [0;35m[C][spi:137]:   CLK Pin: GPIO9[0m
+[  79.39] [0;35m[C][spi:137]:   SDI Pin: GPIO11[0m
+[  79.39] [0;35m[C][spi:137]:   SDO Pin: GPIO10[0m
+[  79.39] [0;35m[C][spi:087]:   Using HW SPI: SPI2_HOST[0m
+[  79.39] [0;35m[C][i2c:174]: I2C Bus:[0m
+[  79.39] [0;35m[C][i2c:175]:   SDA Pin: GPIO17
+[  79.39]   SCL Pin: GPIO18
+[  79.39]   Frequency: 400000 Hz[0m
+[  79.39] [0;35m[C][i2c:191]:   Recovery: bus successfully recovered[0m
+[  79.39] [0;35m[C][esp32_ulp:063]: ESP32 ULP:
+[  79.39]   Coprocessor: ULP RISC-V
+[  79.39]   Program size: 2660 bytes
+[  79.39]   Wakeup period: 8300 us
+[  79.39]   Run on boot: NO
+[  79.39]   Wakeup from sleep: YES
+[  79.39]   Loaded: YES[0m
+[  79.39] [0;35m[C][gpio.output:009]: Binary Output:[0m
+[  79.39] [0;35m[C][gpio.output:137]:   Pin: GPIO36[0m
+[  79.39] [0;35m[C][template.sensor:017]: Template Sensor 'mag_x'
+[  79.39]   State Class: ''
+[  79.39]   Unit of Measurement: ''
+[  79.39]   Accuracy Decimals: 1[0m
+[  79.39] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  79.39] [0;35m[C][template.sensor:017]: Template Sensor 'mag_y'
+[  79.39]   State Class: ''
+[  79.39]   Unit of Measurement: ''
+[  79.39]   Accuracy Decimals: 1[0m
+[  79.39] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  79.39] [0;35m[C][template.sensor:017]: Template Sensor 'mag_z'
+[  79.39]   State Class: ''
+[  79.39]   Unit of Measurement: ''
+[  79.39]   Accuracy Decimals: 1[0m
+[  79.39] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  79.39] [0;35m[C][template.sensor:017]: Template Sensor 'tx_cycles'
+[  79.39]   State Class: ''
+[  79.39]   Unit of Measurement: ''
+[  79.39]   Accuracy Decimals: 1[0m
+[  79.39] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  79.39] [0;35m[C][template.sensor:017]: Template Sensor 'tx_cal_status'
+[  79.39]   State Class: ''
+[  79.39]   Unit of Measurement: ''
+[  79.39]   Accuracy Decimals: 1[0m
+[  79.89] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  79.89] [0;35m[C][template.sensor:017]: Template Sensor 'tx_samples'
+[  79.89]   State Class: ''
+[  79.89]   Unit of Measurement: ''
+[  79.89]   Accuracy Decimals: 1[0m
+[  79.89] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  79.89] [0;35m[C][template.sensor:017]: Template Sensor 'battery_percent'
+[  79.89]   State Class: ''
+[  79.89]   Unit of Measurement: ''
+[  79.89]   Accuracy Decimals: 1[0m
+[  79.89] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  79.89] [0;35m[C][template.sensor:017]: Template Sensor 'tx_development_status'
+[  79.89]   State Class: ''
+[  79.89]   Unit of Measurement: ''
+[  79.89]   Accuracy Decimals: 1[0m
+[  79.89] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  79.89] [0;35m[C][template.sensor:017]: Template Sensor 'tx_water_total'
+[  79.89]   State Class: ''
+[  79.89]   Unit of Measurement: ''
+[  79.89]   Accuracy Decimals: 1[0m
+[  79.89] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  79.89] [0;35m[C][template.sensor:017]: Template Sensor 'tx_volume_factor'
+[  79.89]   State Class: ''
+[  79.89]   Unit of Measurement: ''
+[  79.89]   Accuracy Decimals: 1[0m
+[  79.89] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  79.89] [0;35m[C][template.sensor:017]: Template Sensor 'tx_volume_status'
+[  79.89]   State Class: ''
+[  79.89]   Unit of Measurement: ''
+[  79.89]   Accuracy Decimals: 1[0m
+[  79.89] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  79.89] [0;35m[C][template.sensor:017]: Template Sensor 'tx_flow_rate'
+[  79.89]   State Class: ''
+[  79.89]   Unit of Measurement: ''
+[  79.89]   Accuracy Decimals: 1[0m
+[  79.89] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  79.89] [0;35m[C][template.sensor:017]: Template Sensor 'tx_reading_ack'
+[  79.89]   State Class: ''
+[  79.89]   Unit of Measurement: ''
+[  79.89]   Accuracy Decimals: 1[0m
+[  79.89] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  79.89] [0;35m[C][template.sensor:017]: Template Sensor 'tx_fw_version'
+[  79.89]   State Class: ''
+[  79.89]   Unit of Measurement: ''
+[  79.89]   Accuracy Decimals: 1[0m
+[  79.89] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  79.89] [0;35m[C][template.sensor:017]: Template Sensor 'tx_fw_commit_high'
+[  79.89]   State Class: ''
+[  79.89]   Unit of Measurement: ''
+[  79.89]   Accuracy Decimals: 1[0m
+[  79.89] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  79.89] [0;35m[C][template.sensor:017]: Template Sensor 'tx_fw_commit_low'
+[  79.89]   State Class: ''
+[  79.89]   Unit of Measurement: ''
+[  79.89]   Accuracy Decimals: 1[0m
+[  79.89] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  79.89] [0;35m[C][template.sensor:017]: Template Sensor 'tx_heartbeat'
+[  79.89]   State Class: ''
+[  79.89]   Unit of Measurement: ''
+[  79.89]   Accuracy Decimals: 1[0m
+[  79.89] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  79.89] [0;35m[C][template.sensor:017]: Template Sensor 'tx_ulp_health'
+[  79.89]   State Class: ''
+[  79.89]   Unit of Measurement: ''
+[  79.89]   Accuracy Decimals: 1[0m
+[  79.89] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  79.89] [0;35m[C][template.sensor:017]: Template Sensor 'tx_ulp_rejected'
+[  79.89]   State Class: ''
+[  79.89]   Unit of Measurement: ''
+[  79.89]   Accuracy Decimals: 1[0m
+[  79.89] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  79.89] [0;35m[C][template.sensor:017]: Template Sensor 'tx_ulp_read_errors'
+[  79.89]   State Class: ''
+[  79.89]   Unit of Measurement: ''
+[  79.89]   Accuracy Decimals: 1[0m
+[  79.89] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  79.89] [0;35m[C][template.sensor:017]: Template Sensor 'tx_ulp_sample_rate'
+[  79.89]   State Class: ''
+[  79.89]   Unit of Measurement: ''
+[  79.89]   Accuracy Decimals: 1[0m
+[  79.89] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  79.89] [0;35m[C][template.sensor:017]: Template Sensor 'battery_volts'
+[  79.89]   State Class: ''
+[  79.89]   Unit of Measurement: ''
+[  79.89]   Accuracy Decimals: 1[0m
+[  79.89] [0;35m[C][template.sensor:365]:   Update Interval: never[0m
+[  79.89] [0;35m[C][switch.gpio:105]: GPIO Switch 'adc_enable'
+[  79.89]   Restore Mode: always ON[0m
+[  79.89] [0;35m[C][switch.gpio:137]:   Pin: GPIO37[0m
+[  79.89] [0;35m[C][adc:017]: ADC Sensor 'battery_adc'
+[  79.89]   State Class: 'measurement'
+[  79.89]   Unit of Measurement: 'V'
+[  79.89]   Accuracy Decimals: 2[0m
+[  79.89] [0;35m[C][adc:207]:   Device Class: 'voltage'[0m
+[  79.89] [0;35m[C][adc:137]:   Pin: GPIO1[0m
+[  79.89] [0;35m[C][adc:131]:   Channel:       0
+[  79.89]   Unit:          ADC1
+[  79.89]   Attenuation:   12 dB
+[  79.89]   Samples:       1
+[  79.89]   Sampling mode: average
+[  79.89]   Setup Status:
+[  79.89]     Handle Init:  OK
+[  79.89]     Config:       OK
+[  79.89]     Calibration:  OK
+[  79.89]     Overall Init: OK[0m
+[  79.89] [0;35m[C][adc:365]:   Update Interval: never[0m
+[  80.40] [0;35m[C][sx126x:507]: SX126x:[0m
+[  80.40] [0;35m[C][sx126x:137]:   CS Pin: GPIO8[0m
+[  80.40] [0;35m[C][sx126x:137]:   BUSY Pin: GPIO13[0m
+[  80.40] [0;35m[C][sx126x:137]:   RST Pin: GPIO12[0m
+[  80.40] [0;35m[C][sx126x:137]:   DIO1 Pin: GPIO14[0m
+[  80.40] [0;35m[C][sx126x:512]:   HW Version: SX1261 V2D 2D02
+[  80.40]   Frequency: 915000000 Hz
+[  80.40]   Bandwidth: 125000 Hz
+[  80.40]   PA Power: 2 dBm
+[  80.40]   PA Ramp: 40 us
+[  80.40]   Payload Length: 0
+[  80.40]   CRC Enable: TRUE
+[  80.40]   Rx Start: TRUE[0m
+[  80.40] [0;35m[C][sx126x:552]:   Modulation: LORA
+[  80.40]   Spreading Factor: 7
+[  80.40]   Coding Rate: 4/5
+[  80.40]   Preamble Size: 8[0m
+[  80.40] [0;35m[C][sx126x:564]:   Whitening Enable: FALSE[0m
+[  80.40] [0;35m[C][ssd1306_i2c:020]: I2C SSD1306
+[  80.40]   Rotations: 0 °
+[  80.40]   Dimensions: 128px x 64px[0m
+[  80.40] [0;35m[C][ssd1306_i2c:021]:   Model: SSD1306 128x64
+[  80.40]   External VCC: NO
+[  80.40]   Flip X: YES
+[  80.40]   Flip Y: YES
+[  80.40]   Offset X: 0
+[  80.40]   Offset Y: 0
+[  80.40]   Inverted Color: NO[0m
+[  80.40] [0;35m[C][ssd1306_i2c:031]:   Address: 0x3C[0m
+[  80.40] [0;35m[C][ssd1306_i2c:137]:   Reset Pin: GPIO21[0m
+[  80.40] [0;35m[C][ssd1306_i2c:365]:   Update Interval: never[0m
+[  80.40] [0;35m[C][network:050]: Network:
+[  80.40]   TCP send buffer: 5760 bytes[0m
+[  80.40] [0;35m[C][captive_portal:134]: Captive Portal:[0m
+[  80.40] [0;35m[C][wifi:1771]: WiFi:
+[  80.40]   Local MAC: 68:EE:8F:6B:E4:B8
+[  80.40]   Connected: NO[0m
+[  80.40] [0;35m[C][wifi:1777]:   Disabled[0m
+[  80.40] [0;35m[C][web_server:541]: Web Server:
+[  80.40]   Address: water-meter-sensor.local:80[0m
+[  80.40] [0;35m[C][esphome.ota:132]: Over-The-Air updates:
+[  80.40]   Address: water-meter-sensor.local:3232
+[  80.40]   Version: 2[0m
+[  80.40] [0;35m[C][esphome.ota:156]:   Password configured[0m
+[  80.40] [0;35m[C][safe_mode:058]: Safe Mode:
+[  80.40]   Successful after: 60s
+[  80.40]   Invoke after: 10 attempts
+[  80.40]   Duration: 300s[0m
+[  80.40] [0;35m[C][safe_mode:075]:   Bootloader rollback: support unknown[0m
+[  80.40] [0;35m[C][packet_transport:547]: Packet Transport:
+[  80.40]   Platform: sx126x
+[  80.40]   Max Packet Size: 255
+[  80.40]   Encrypted: YES
+[  80.40]   Ping-pong: NO[0m
+[  80.40] [0;35m[C][packet_transport:557]:   Sensor: battery_volts[0m
+[  80.40] [0;35m[C][packet_transport:557]:   Sensor: tx_cycles[0m
+[  80.40] [0;35m[C][packet_transport:557]:   Sensor: tx_cal_status[0m
+[  80.40] [0;35m[C][packet_transport:557]:   Sensor: tx_samples[0m
+[  80.40] [0;35m[C][packet_transport:557]:   Sensor: battery_percent[0m
+[  80.40] [0;35m[C][packet_transport:557]:   Sensor: tx_development_status[0m
+[  80.40] [0;35m[C][packet_transport:557]:   Sensor: tx_water_total[0m
+[  80.40] [0;35m[C][packet_transport:557]:   Sensor: tx_volume_status[0m
+[  80.40] [0;35m[C][packet_transport:557]:   Sensor: tx_reading_ack[0m
+[  80.40] [0;35m[C][packet_transport:557]:   Sensor: tx_volume_factor[0m
+[  80.40] [0;35m[C][packet_transport:557]:   Sensor: tx_flow_rate[0m
+[  80.40] [0;35m[C][packet_transport:557]:   Sensor: tx_ulp_health[0m
+[  80.40] [0;35m[C][packet_transport:557]:   Sensor: tx_ulp_rejected[0m
+[  80.40] [0;35m[C][packet_transport:557]:   Sensor: tx_ulp_read_errors[0m
+[  80.40] [0;35m[C][packet_transport:557]:   Sensor: tx_ulp_sample_rate[0m
+[  80.40] [0;35m[C][packet_transport:557]:   Sensor: tx_fw_version[0m
+[  80.40] [0;35m[C][packet_transport:557]:   Sensor: tx_fw_commit_high[0m
+[  80.40] [0;35m[C][packet_transport:557]:   Sensor: tx_fw_commit_low[0m
+[  80.40] [0;35m[C][packet_transport:557]:   Sensor: tx_heartbeat[0m
+[  80.40] [0;35m[C][packet_transport:566]:   Remote host: water-meter-base[0m
+[  80.40] [0;35m[C][packet_transport:567]:     Encrypted: YES[0m
+[  80.40] [0;35m[C][packet_transport:572]:     Sensor: requested_reading_id[0m
+[  80.40] [0;35m[C][packet_transport:572]:     Sensor: requested_reading_thousandths[0m
+[  80.40] [0;35m[C][packet_transport:572]:     Sensor: requested_reading_whole[0m
+[  80.40] [0;35m[C][packet_transport:580]:     Binary Sensor: requested_calibration[0m
+[  80.40] [0;35m[C][packet_transport:580]:     Binary Sensor: requested_development[0m
+[  80.40] [0;35m[C][web_server.ota:245]: Web Server OTA[0m
+[  80.40] [0;35m[C][mdns:336]: mDNS:
+[  80.40]   Hostname: water-meter-sensor[0m
+[  80.40] [0;35m[C][deep_sleep:031]: Deep sleep:[0m
+[  80.40] [0;35m[C][deep_sleep:034]:   Sleep Duration: 10000 ms[0m
+[  81.41] [0;36m[D][lp:618]: sleeping: dev_req=-1 dev_inh=0 cal_req=-1 cal_inh=0[0m
+[  81.41] [0;32m[I][deep_sleep:057]: Beginning sleep[0m
+[  81.41] [0;32m[I][deep_sleep:059]: Sleeping for 26785000us[0m
+[  81.41] [0;36m[D][preferences:255]: Writing 2 items: 0 cached, 2 written, 0 failed[0m

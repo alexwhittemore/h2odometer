@@ -26,4 +26,7 @@ int main() {
   assert(reading_pending(3, NAN, 0xFFFFF000u, 0x1000u));      // millis() wrap
   assert(std::string(reading_status_text(3)) == "Total set and calibration updated");
   assert(std::string(reading_status_text(NAN)) == "No result from the sensor yet");
+  assert(std::string(reading_status_text(6)).find("replaced") != std::string::npos);
+  assert(std::string(magnetic_status_text(3)).find("disturbed") != std::string::npos);
+  assert(std::string(magnetic_status_text(99)) == "Unknown status");
 }

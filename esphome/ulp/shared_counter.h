@@ -1,6 +1,7 @@
 #pragma once
 #include <stdint.h>
 #include "phase_tracker.h"
+#include "auto_cal.h"
 
 // Shared RTC memory: the ULP is the sole writer while running. CPU readers
 // must retry if sequence is odd or changes. Configuration is only written when
@@ -12,6 +13,20 @@ typedef struct {
   uint32_t raw[3];
   UlpPhaseTracker tracker;
   int64_t forward_high_q16;
+  // axis_a != axis_b (both 0..2) when a calibration is loaded into tracker.
   int32_t axis_a, axis_b, direction;
   uint32_t enabled;
+  UlpAutoCal autocal;
+  // Wake-on-flow. Before an idle sleep the CPU arms this with the turn count at
+  // sleep time (wake_baseline_q16) and sets wake_enabled; the ULP then wakes the
+  // main CPU early once the disc has moved ULP_WAKE_TURNS_Q16 from that baseline,
+  // so a flow starting mid-idle-period is reported without waiting it out. The
+  // ULP clears wake_enabled when it fires (one-shot); the CPU disarms it while
+  // flowing so active flow cannot cause repeated early wakes.
+  int64_t wake_baseline_q16;
+  uint32_t wake_enabled;
 } UlpCounterState;
+
+static inline int ulp_counter_active_valid(const UlpCounterState *s) {
+  return s->axis_a >= 0 && s->axis_a < 3 && s->axis_b >= 0 && s->axis_b < 3 && s->axis_a != s->axis_b;
+}

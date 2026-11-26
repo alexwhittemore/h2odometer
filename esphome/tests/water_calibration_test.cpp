@@ -59,12 +59,64 @@ int main() {
   assert(w.apply_reading(2000.0, -2130.0, true) == W::FLOWING && !w.baseline_valid);
   assert(w.apply_reading(2000.1, -2140.0, false) == W::BASELINE);
 
-  // Magnetic recalibration: wait for a reading; keep the factor as a seed.
-  w.reference_changed();
-  assert(!w.valid && !w.factor_measured && w.direction == 0);
-  w.observe(50.0);
-  assert(w.water_cubic_feet == 2000.1);
-  assert(w.apply_reading(2000.5, 0.0, false) == W::BASELINE);
+  // Sensor moved and recalibrated magnetically. The segment so far (no
+  // later reading yet, so nothing) closes; the total keeps counting with the
+  // same factor once the new direction is seen, counting back to the anchor.
+  assert(near(w.cubic_feet_per_cycle, 0.00306) && w.factor_measured && w.baseline_reading == 2000.1);
+  w.sensor_moved(-2140.0);
+  assert(w.valid && w.factor_measured && w.direction == 0 && !w.baseline_valid);
+  assert(w.water_cubic_feet == 2000.1 && near(w.cubic_feet_per_cycle, 0.00306));
+  assert(!w.observe(-2130.0) && w.water_cubic_feet == 2000.1);  // under 20 cycles
+  assert(w.observe(-2115.0) && w.direction == 1);
+  assert(near(w.water_cubic_feet, 2000.1 + 25 * 0.00306));
+  // The next reading only sets the total (the water used while the sensor
+  // was off the meter is unknown); the factor is unchanged.
+  assert(w.apply_reading(2003.0, -2115.0, false) == W::BASELINE);
+  assert(w.water_cubic_feet == 2003.0 && near(w.cubic_feet_per_cycle, 0.00306) && w.factor_measured);
+  assert(w.carried_volume == 0.0);
+
+  // Segments: 2 ft3 over 650 cycles, then a gap, then 1 ft3 over 330 cycles.
+  // The factor uses both segments, never the span across the gap.
+  W g;
+  assert(g.apply_reading(100.0, 0.0, false) == W::BASELINE);
+  assert(g.apply_reading(102.0, 650.0, false) == W::CALIBRATED);
+  assert(near(g.cubic_feet_per_cycle, 2.0 / 650.0));
+  g.observe(700.0);
+  g.count_gap();  // cold boot: counts since the last checkpoint were lost
+  assert(near(g.carried_volume, 2.0) && near(g.carried_cycles, 650.0) && !g.baseline_valid);
+  assert(near(g.water_cubic_feet, 102.0 + 50 * 2.0 / 650.0) && g.direction == 1);
+  assert(g.apply_reading(110.0, 700.0, false) == W::BASELINE);  // offset only
+  assert(near(g.cubic_feet_per_cycle, 2.0 / 650.0));
+  assert(g.apply_reading(111.0, 1030.0, false) == W::CALIBRATED);
+  assert(near(g.cubic_feet_per_cycle, 3.0 / 980.0));
+  // A move closes this segment too; the readings after it build on all three.
+  g.sensor_moved(1030.0);
+  assert(near(g.carried_volume, 3.0) && near(g.carried_cycles, 980.0));
+  assert(g.apply_reading(120.0, -50.0, false) == W::BASELINE);
+  assert(g.apply_reading(121.0, -377.0, false) == W::CALIBRATED);
+  assert(near(g.cubic_feet_per_cycle, 4.0 / 1307.0) && g.direction == -1);
+
+  // The move halved the magnetic cycles per nutation: two spans in a row
+  // agree on twice the factor, which then replaces it.
+  W h;
+  assert(h.apply_reading(500.0, 0.0, false) == W::BASELINE);
+  assert(h.apply_reading(503.0, 1000.0, false) == W::CALIBRATED);
+  h.sensor_moved(1000.0);
+  assert(h.apply_reading(510.0, 1000.0, false) == W::BASELINE);
+  assert(h.apply_reading(512.0, 1333.0, false) == W::RESTARTED);  // 0.006 vs 0.003
+  assert(near(h.cubic_feet_per_cycle, 0.003) && h.suspect_factor > 0);
+  assert(h.apply_reading(514.0, 1667.0, false) == W::FACTOR_REPLACED);
+  assert(near(h.cubic_feet_per_cycle, 2.0 / 334.0) && h.factor_measured);
+  assert(h.apply_reading(520.0, 2667.0, false) == W::CALIBRATED);
+  assert(near(h.cubic_feet_per_cycle, 8.0 / 1334.0));
+  // Disagreeing spans that also disagree with each other change nothing.
+  W k;
+  assert(k.apply_reading(500.0, 0.0, false) == W::BASELINE);
+  assert(k.apply_reading(503.0, 1000.0, false) == W::CALIBRATED);
+  assert(k.apply_reading(506.0, 1500.0, false) == W::RESTARTED);   // 0.006
+  assert(k.apply_reading(507.0, 1600.0, false) == W::RESTARTED);   // 0.01
+  assert(near(k.cubic_feet_per_cycle, 0.003));
+  assert(k.apply_reading(510.0, 2600.0, false) == W::CALIBRATED);  // fits again
 
   // Migration from 0.1.x: total keeps counting; first reading starts a baseline.
   W m;
@@ -81,6 +133,19 @@ int main() {
   W bad;
   bad.migrate(0.0, 1.0, 1.0, 1, true);
   assert(!bad.valid);
+
+  // Migration from 0.2.0-0.3.x (checkpoint version 2): everything carries over.
+  WaterCalibrationV2 v2{};
+  v2.cubic_feet_per_cycle = 0.00301; v2.factor_measured = true; v2.direction = -1; v2.valid = true;
+  v2.anchor_reading = 1000.0; v2.anchor_cycle = -5.0; v2.high_water_cycle = 8.0; v2.baseline_valid = true;
+  v2.baseline_reading = 990.0; v2.baseline_cycle = 100.0; v2.water_cubic_feet = 1000.009; v2.last_request = 7;
+  v2.status = W::CALIBRATED;
+  W from2;
+  from2.migrate(v2);
+  assert(from2.cubic_feet_per_cycle == 0.00301 && from2.factor_measured && from2.direction == -1 && from2.valid);
+  assert(from2.anchor_cycle == -5.0 && from2.high_water_cycle == 8.0 && from2.baseline_cycle == 100.0);
+  assert(from2.water_cubic_feet == 1000.009 && from2.last_request == 7 && from2.status == W::CALIBRATED);
+  assert(!from2.point_valid && from2.carried_volume == 0.0 && from2.suspect_factor == 0.0);
 
   // Survives a byte copy, as RTC memory and the checkpoint store it.
   unsigned char bytes[sizeof(W)];

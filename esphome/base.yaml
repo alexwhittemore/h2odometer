@@ -127,6 +127,7 @@ sensor:
     provider: water-meter-sensor
     internal: false
     remote_id: tx_cal_status
+    id: magnetic_status_code
     name: Magnetic Calibration Status Code
     accuracy_decimals: 0
   - platform: packet_transport
@@ -311,6 +312,10 @@ text_sensor:
       char text[48];
       firmware_describe(id(tx_fw_version).state, id(tx_fw_commit_high).state, id(tx_fw_commit_low).state, text, sizeof text);
       return {text};
+  - platform: template
+    name: Magnetic Calibration Status
+    update_interval: 3s
+    lambda: return {magnetic_status_text(id(magnetic_status_code).state)};
   - platform: template
     name: Mechanical Meter Reading Status
     update_interval: 3s
