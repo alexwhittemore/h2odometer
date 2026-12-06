@@ -93,6 +93,8 @@ inline bool auto_recal_choose(const UlpAutoCal &ac, const UlpPhaseTracker &activ
   if (!meter_to_ulp_calibration(cal, t)) return false;
   t.phase = c.t.phase;
   t.phase_valid = c.t.phase_valid;
+  t.reject_run = c.t.reject_run;
+  t.last_step = c.t.last_step;
   t.turns_q16 = ac.learn_start_q16 + out.credited_q16;
   t.rejected = active.rejected;
   out.cal = cal;

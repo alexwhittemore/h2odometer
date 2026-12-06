@@ -19,7 +19,7 @@ H2ODometer is a battery-powered LoRa reader for mechanical water meters, similar
 - **Base station:** a Heltec Wireless Stick V1 (ESP32, SX1276, 64×32 OLED).
   - It receives the sensor's reports and exposes them to Home Assistant through the native ESPHome API. It transmits only in reply to a report, since it can't receive while transmitting.
   - Its web page takes mechanical meter readings, which keep the total and the volume calibration up to date, and controls magnetic calibration and the sensor's development mode.
-- **Link:** ESPHome `packet_transport` over LoRa at SF7, 125 kHz bandwidth, encrypted with a shared key. Both radios are set to 915 MHz; change the frequency to suit your region.
+- **Link:** ESPHome `packet_transport` over LoRa at SF8, 500 kHz bandwidth, encrypted with a shared key. Both radios are set to 915 MHz; change the frequency to suit your region.
 - **Development mode:** turned on from the base. The sensor stays awake, shows diagnostics on its OLED and joins Wi-Fi for wireless firmware updates.
   - If it can't join the configured network within about 10 seconds, it opens a hotspot called `WaterSensor`, password `devpass1`. Its web page is at http://192.168.4.1, user `admin` with the same password.
   - Use this only on a trusted network: the web page and the base's page are not encrypted.
@@ -81,6 +81,8 @@ A water drop with a meter dial.
 | `meter_algorithm.h` | Magnetic calibration fit and the main-processor reference meter tracker. |
 | `water_calibration.h` | Ongoing volume calibration from mechanical meter readings, and the cumulative total. |
 | `meter_reading.h` | Base side of meter readings: parsing without floating-point rounding, request state and status text. |
+| `sensor_mode.h` | The sensor's mode codes and Wi-Fi address, sent with every report, and their text on the base. |
+| `development_request.h` | Numbered development-mode requests from the base, served once each. |
 | `battery_filter.h` | Median filter for battery voltage, which rejects samples disturbed by radio current. |
 | `firmware_version.h` | Encodes the sensor's version and commit for LoRa and formats them on the base. |
 | `mag_plot.h` | Sample buffer for the OLED's magnetometer plot during calibration. |

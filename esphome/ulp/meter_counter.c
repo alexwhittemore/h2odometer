@@ -27,7 +27,7 @@
 //   ULP_IDLE_DIVIDER: still-disc sample interval in wakes (5 => ~20 Hz).
 //   ULP_FAST_HOLD: wakes to stay at full rate after the last movement (~3 s).
 // Note: auto_cal.h's disturbance/still timers are sample-count based, so they
-// run ULP_IDLE_DIVIDER x slower while idle; a sharp bump still trips phase_valid
+// run ULP_IDLE_DIVIDER x slower while idle; a sharp bump still trips a rejection
 // and returns to full rate, so only slow drifts are affected.
 #define ULP_IDLE_DIVIDER 5u
 #define ULP_FAST_HOLD 300u
@@ -104,7 +104,8 @@ int main(void) {
       ulp_ac_step(&s->autocal, &s->tracker, ulp_counter_active_valid(s), s->axis_a, s->axis_b, s->direction,
                   &s->forward_high_q16, raw);
       // Any disc movement, a lost lock, or (re)learning returns to full rate.
-      if (s->tracker.turns_q16 != turns_before || s->autocal.mode == ULP_AC_LEARNING || !s->tracker.phase_valid)
+      if (s->tracker.turns_q16 != turns_before || s->autocal.mode == ULP_AC_LEARNING || !s->tracker.phase_valid ||
+          s->tracker.reject_run)
         fast_hold = ULP_FAST_HOLD;
       // Wake-on-flow: if the CPU armed us before an idle sleep, wake it as soon
       // as the disc has turned far enough that a new flow is under way. One-shot.
@@ -120,8 +121,8 @@ int main(void) {
       fast_hold = ULP_FAST_HOLD;  // not counting yet: stay responsive
     }
   } else if (error) {
-    // Do not bridge a missed measurement as if its phase were known.
-    counter.tracker.phase_valid = 0;
+    // A missed measurement is a gap: bridged briefly, like a rejected sample.
+    ulp_track_gap(&s->tracker);
     fast_hold = ULP_FAST_HOLD;  // reacquire at full rate
   }
   if (fast_hold > 0) fast_hold--;

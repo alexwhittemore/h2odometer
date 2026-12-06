@@ -251,6 +251,9 @@ inline void WaterCalibration::migrate(const WaterCalibrationV2 &old) {
 static WaterCalibration water;
 
 static constexpr double GALLONS_PER_CUBIC_FOOT = 7.48052;
+// Movement between reports below this is phase noise, not flow (1/10 cycle:
+// ~0.013 gpm over 10 s, ~0.001 gpm over the 120 s idle period).
+static constexpr double FLOW_DEADBAND_CYCLES = 0.1;
 // Average flow over a report interval from the disc's net movement (so
 // readings that realign the total don't register as flow). Forward motion
 // only once the direction is known; either way while it is not.
@@ -258,5 +261,7 @@ inline double flow_gallons_per_minute(double cycles_moved, int32_t direction, do
                                       double seconds) {
   if (!std::isfinite(cycles_moved) || !(seconds > 0)) return NAN;
   const double forward = direction ? std::fmax(0.0, cycles_moved * direction) : std::fabs(cycles_moved);
+  // A stopped disc still wobbles by a few hundredths of a cycle; report 0.
+  if (forward < FLOW_DEADBAND_CYCLES) return 0.0;
   return forward * cubic_feet_per_cycle * GALLONS_PER_CUBIC_FOOT * 60.0 / seconds;
 }

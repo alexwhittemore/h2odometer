@@ -19,6 +19,9 @@ esphome:
     - ulp_runtime.h
     - mag_plot.h
     - battery_filter.h
+    - development_request.h
+    - sensor_mode.h
+    - sx1262_bw500.h
   on_boot:
     - priority: 1100
       then:
@@ -33,6 +36,13 @@ esphome:
     - priority: 790
       then:
         - output.turn_on: vext
+    # After the radio's setup (priority 400), before any report is sent.
+    - priority: 395
+      then:
+        - lambda: |-
+            const uint8_t reg = sx1262_apply_bw500_fix(id(lora));
+            ESP_LOGD("radio", "BW500 errata fix: reg 0x0889 = 0x%02X (bit 2 clear)", reg);
+            id(radio_fix_check) = reg;
     # Runs right after the display's own setup (priority 400) turns the panel
     # on, before anything is drawn: the OLED stays dark during normal wakes.
     - priority: 390
@@ -119,6 +129,9 @@ deep_sleep:
   id: low_power_sleep
   sleep_duration: 10s
 globals:
+  - id: radio_fix_check
+    type: uint8_t
+    initial_value: "0xFF"
   - id: sleep_synced
     type: bool
     initial_value: "false"
@@ -195,11 +208,12 @@ globals:
   - id: development_started
     type: uint32_t
     initial_value: "0"
-  - id: development_inhibited
-    type: bool
-    restore_value: true
-    initial_value: "false"
   - id: development_active
+    type: bool
+    initial_value: "false"
+  # Development mode ended during this wake. Its last report still said
+  # development, so take one short (10 s) sleep and report the new mode.
+  - id: development_just_ended
     type: bool
     initial_value: "false"
   - id: calibration_started
@@ -280,14 +294,19 @@ sx126x:
   cs_pin: GPIO8
   busy_pin: GPIO13
   rst_pin: GPIO12
-  pa_power: 2
-  bandwidth: 125_0kHz
+  # 17 dBm (ESPHome's default). 2 dBm left the meter-pit link ~5 dB above
+  # the base's sensitivity, dropping packets.
+  pa_power: 17
+  # SF8 at 500 kHz (0.4.9): a ~204-byte report takes ~145 ms on air instead of
+  # ~320 ms at SF7/125 kHz, and 500 kHz qualifies as digital modulation under
+  # FCC 15.247. Must match base.yaml. See sx1262_bw500.h for the errata fix.
+  bandwidth: 500_0kHz
   crc_enable: true
   frequency: 915MHz
   modulation: LORA
   hw_version: sx1262
   rf_switch: true
-  spreading_factor: 7
+  spreading_factor: 8
   coding_rate: CR_4_5
   tcxo_voltage: 1_8V
 packet_transport:
@@ -301,63 +320,56 @@ packet_transport:
   providers:
     - name: water-meter-base
       encryption: !secret lora_key
+  # Each value goes out under a 2-letter name (broadcast_id), so a whole report
+  # fits in one LoRa packet (~210 of 255 bytes) and arrives all or nothing.
+  # The base's remote_ids must match.
   sensors:
-    - battery_volts
-    - tx_cycles
-    - tx_cal_status
-    - tx_samples
-    - battery_percent
-    - tx_development_status
-    - tx_water_total
-    - tx_volume_status
-    - tx_reading_ack
-    - tx_volume_factor
-    - tx_flow_rate
-    - tx_ulp_health
-    - tx_ulp_rejected
-    - tx_ulp_read_errors
-    - tx_ulp_sample_rate
-    - tx_fw_version
-    - tx_fw_commit_high
-    - tx_fw_commit_low
-    # Keep last: packets go out in this order, and the base answers the packet
-    # carrying the heartbeat, so its reply must follow the sensor's final packet.
-    - tx_heartbeat
+    - id: battery_volts
+      broadcast_id: bv
+    - id: tx_cycles
+      broadcast_id: cy
+    - id: tx_cal_status
+      broadcast_id: cs
+    - id: tx_samples
+      broadcast_id: sa
+    - id: battery_percent
+      broadcast_id: bp
+    - id: tx_mode
+      broadcast_id: md
+    - id: tx_water_total
+      broadcast_id: wt
+    - id: tx_volume_status
+      broadcast_id: vs
+    - id: tx_reading_ack
+      broadcast_id: ra
+    - id: tx_volume_factor
+      broadcast_id: vf
+    - id: tx_flow_rate
+      broadcast_id: fr
+    - id: tx_ulp_health
+      broadcast_id: uh
+    - id: tx_ulp_rejected
+      broadcast_id: ur
+    - id: tx_ulp_read_errors
+      broadcast_id: ue
+    - id: tx_ulp_sample_rate
+      broadcast_id: us
+    - id: tx_fw_version
+      broadcast_id: fv
+    - id: tx_fw_commit_high
+      broadcast_id: fh
+    - id: tx_fw_commit_low
+      broadcast_id: fl
+    - id: tx_ip_high
+      broadcast_id: ih
+    - id: tx_ip_low
+      broadcast_id: il
+    - id: tx_development_timeout
+      broadcast_id: dt
+    # Keep last: the base answers the heartbeat, so it must end the report.
+    - id: tx_heartbeat
+      broadcast_id: hb
 binary_sensor:
-  - platform: packet_transport
-    provider: water-meter-base
-    remote_id: requested_development
-    id: development_request
-    internal: true
-    # Each wake starts with no state, so the first value heard from the base is
-    # the "initial" state; without this, on_state would ignore an ON request.
-    trigger_on_initial_state: true
-    on_state:
-      then:
-        # An OFF from the base re-arms development mode after a timeout.
-        - lambda: |-
-            if (!x && id(development_inhibited)) {
-              id(development_inhibited) = false;
-              ESP_LOGI("lp", "Development request off; timeout latch cleared");
-            }
-        - if:
-            condition:
-              lambda: return x && !id(development_active) && !id(development_inhibited);
-            then:
-              - lambda: |-
-                  id(development_started) = millis();
-                  id(development_active) = true;
-                  id(tx_development_status).publish_state(1);
-              - wifi.enable:
-            else:
-              - if:
-                  condition:
-                    lambda: return !x && id(development_active);
-                  then:
-                    - wifi.disable:
-                    - lambda: |-
-                        id(development_active) = false;
-                        id(tx_development_status).publish_state(0);
   - platform: packet_transport
     provider: water-meter-base
     remote_id: requested_calibration
@@ -397,17 +409,51 @@ sensor:
   # meter-reading interval.
   - platform: packet_transport
     provider: water-meter-base
-    remote_id: requested_reading_id
+    remote_id: ri
     id: remote_reading_id
     internal: true
+  # Numbered development requests (development_request.h). A new number starts
+  # development mode, or restarts its timeout if already on; 0 ends it.
   - platform: packet_transport
     provider: water-meter-base
-    remote_id: requested_reading_whole
+    remote_id: di
+    id: development_request
+    internal: true
+    on_value:
+      then:
+        - if:
+            condition:
+              lambda: return development_wanted(x, development_served_rtc);
+            then:
+              - lambda: |-
+                  development_served_rtc = uint32_t(x);
+                  id(development_started) = millis();
+                  ESP_LOGI("lp", "Development request %u", unsigned(x));
+              - if:
+                  condition:
+                    lambda: return !id(development_active);
+                  then:
+                    # The next report carries the new mode (tx_mode). Sending it
+                    # now would collide with the rest of the base's reply.
+                    - lambda: id(development_active) = true;
+                    - wifi.enable:
+            else:
+              - if:
+                  condition:
+                    lambda: return development_off(x) && id(development_active);
+                  then:
+                    - wifi.disable:
+                    - lambda: |-
+                        id(development_active) = false;
+                        id(development_just_ended) = true;
+  - platform: packet_transport
+    provider: water-meter-base
+    remote_id: rw
     id: remote_reading_whole
     internal: true
   - platform: packet_transport
     provider: water-meter-base
-    remote_id: requested_reading_thousandths
+    remote_id: rt
     id: remote_reading_thousandths
     internal: true
   - platform: template
@@ -448,11 +494,36 @@ sensor:
       for (int i=1; i<11; i++) if (v < volts[i]) return pct[i-1]+(pct[i]-pct[i-1])*(v-volts[i-1])/(volts[i]-volts[i-1]);
       return 100.0f;
   - platform: template
-    id: tx_development_status
+    id: tx_mode
+    update_interval: never
+    # What the sensor is doing (sensor_mode.h), so the base can show it without
+    # Wi-Fi. Low-power vs active matches the next sleep's choice (below).
+    lambda: |-
+      const bool learning = ulp_learning() || !meter.cal.valid;
+      const bool idle = report_still() && meter.cal.valid && !ulp_learning();
+      return sensor_mode(id(development_active), id(sensor_wifi).is_connected(), meter.collecting, learning, idle);
+  # The development request that ended by timing out (development_request.h).
+  - platform: template
+    id: tx_development_timeout
+    update_interval: never
+    lambda: return float(development_timed_out_rtc);
+  # The sensor's address on Wi-Fi in development mode (sensor_mode.h).
+  - platform: template
+    id: tx_ip_high
     update_interval: never
     lambda: |-
-      if (!id(development_active)) return 0;
-      return id(sensor_wifi).is_connected() ? 2 : 1;
+      float high = NAN, low = NAN;
+      if (id(development_active) && id(sensor_wifi).is_connected())
+        { char ip[network::IP_ADDRESS_BUFFER_SIZE]; sensor_ip_encode(id(sensor_wifi).get_ip_addresses()[0].str_to(ip), high, low); }
+      return high;
+  - platform: template
+    id: tx_ip_low
+    update_interval: never
+    lambda: |-
+      float high = NAN, low = NAN;
+      if (id(development_active) && id(sensor_wifi).is_connected())
+        { char ip[network::IP_ADDRESS_BUFFER_SIZE]; sensor_ip_encode(id(sensor_wifi).get_ip_addresses()[0].str_to(ip), high, low); }
+      return low;
   - platform: template
     id: tx_water_total
     update_interval: never
@@ -563,8 +634,7 @@ interval:
             ESP_LOGD("lp", "awake: collecting=%d dev=%d cal_req=%d dev_req=%d cal_valid=%d",
                      meter.collecting, id(development_active),
                      id(calibration_request).has_state() ? int(id(calibration_request).state) : -1,
-                     id(development_request).has_state() ? int(id(development_request).state) : -1,
-                     meter.cal.valid);
+                     (std::isfinite(id(development_request).state) ? int(id(development_request).state) : -1), meter.cal.valid);
             ESP_LOGI("lp", "raw=%ld,%ld,%ld uT mirror=%lu cal_n=%u plot_n=%u ready=%d",
                      long(int32_t(s.raw[0]) - 131072) * 100 / 16384, long(int32_t(s.raw[1]) - 131072) * 100 / 16384,
                      long(int32_t(s.raw[2]) - 131072) * 100 / 16384, (unsigned long)id(ulp_last_success_count),
@@ -605,6 +675,13 @@ interval:
           if (id(development_active))
             ESP_LOGD("magtrace", "%lu %lu %.2f %.2f %.2f %.4f", (unsigned long)sample.successes, (unsigned long)millis(),
                      x * 1000.0f, y * 1000.0f, z * 1000.0f, double(sample.turns_q16) / 65536.0);
+  # Repeats the boot-time radio errata check for a log connection in
+  # development mode, which starts long after boot.
+  - interval: 60s
+    then:
+      - lambda: |-
+          if (id(development_active))
+            ESP_LOGI("radio", "BW500 errata fix: reg 0x0889 = 0x%02X (bit 2 clear)", id(radio_fix_check));
   - interval: 1s
     then:
       - if:
@@ -613,8 +690,8 @@ interval:
               // The listen window (time since report_sent_ms, which is set before
               // the heartbeat's blocking transmit) must exceed the heartbeat TX
               // airtime plus the base's reply, or the radio never receives the
-              // reply. 2 s suffices at SF7 (~0.7 s TX); a higher spreading factor
-              // would need it widened.
+              // reply. 2 s suffices at SF8/500 kHz (~0.15 s TX each way); a slower
+              // radio setting would need it widened.
               return id(report_sent_ms) && uint32_t(millis() - id(report_sent_ms)) > 2000 &&
                      id(ulp_ready) && id(ulp_last_success_time) &&
                      uint32_t(millis() - id(ulp_last_success_time)) < 3000 && (meter.cal.valid || ulp_learning()) &&
@@ -625,12 +702,11 @@ interval:
                        uint32_t(id(remote_reading_id).state) != water.last_request) &&
                      (!id(reading_ack_ms) || uint32_t(millis() - id(reading_ack_ms)) > 1000) &&
                      !(id(calibration_request).has_state() && id(calibration_request).state && !id(calibration_inhibited)) &&
-                     !(id(development_request).has_state() && id(development_request).state && !id(development_inhibited));
+                     !development_wanted(id(development_request).state, development_served_rtc);
           then:
             - lambda: |-
-                ESP_LOGD("lp", "sleeping: dev_req=%d dev_inh=%d cal_req=%d cal_inh=%d",
-                         id(development_request).has_state() ? int(id(development_request).state) : -1,
-                         id(development_inhibited),
+                ESP_LOGD("lp", "sleeping: dev_req=%d dev_served=%u cal_req=%d cal_inh=%d",
+                         (std::isfinite(id(development_request).state) ? int(id(development_request).state) : -1), unsigned(development_served_rtc),
                          id(calibration_request).has_state() ? int(id(calibration_request).state) : -1,
                          id(calibration_inhibited));
                 UlpCounterSnapshot sample{};
@@ -666,8 +742,10 @@ interval:
                       // mechanical reading; the long idle would otherwise leave
                       // the sensor looking disconnected exactly when it most needs
                       // the base. The ULP counts through the sleep in all cases.
-                      const bool flowing = water_flowing(meter.signed_cycles);
-                      const bool idle_lock = !flowing && meter.cal.valid && !ulp_learning();
+                      // Idle only once a report has sent a flow of exactly 0,
+                      // and not straight after development mode ended.
+                      const bool idle_lock = report_still() && meter.cal.valid && !ulp_learning() &&
+                                             !id(development_just_ended);
                       id(sleep_period_us) = idle_lock ? IDLE_REPORT_PERIOD_US : REPORT_PERIOD_US;
                       if (id(ulp_ready) && !ulp_set_wake_on_flow(idle_lock))
                         ESP_LOGW("lp", "wake-on-flow %s failed", idle_lock ? "arm" : "disarm");
@@ -727,19 +805,6 @@ interval:
           // Acknowledge (again, if the base missed it) so it stops resending.
           id(tx_reading_ack).publish_state(float(request));
           id(reading_ack_ms) = millis();
-  - interval: 2s
-    then:
-      - if:
-          condition:
-            lambda: return id(development_request).has_state() && id(development_request).state && !id(development_active) && !id(development_inhibited);
-          then:
-            - lambda: |-
-                id(development_started) = millis();
-                id(development_active) = true;
-                id(tx_development_status).publish_state(1);
-            - wifi.enable:
-      - lambda: |-
-          if (id(development_request).has_state() && !id(development_request).state) id(development_inhibited) = false;
   - interval: 60s
     then:
       - lambda: |-
@@ -752,9 +817,12 @@ interval:
           then:
             - wifi.disable:
             - lambda: |-
+                // The request stays served: a new one (the base's switch turned
+                // on again) is needed to come back. Reported so the base turns
+                // its switch off.
                 id(development_active) = false;
-                id(development_inhibited) = true;
-                id(tx_development_status).publish_state(0);
+                id(development_just_ended) = true;
+                development_timed_out_rtc = development_served_rtc;
       - lambda: |-
           if (meter.collecting && millis() - id(calibration_started) >= 300000) {
             meter.cancel_calibration();
@@ -842,7 +910,10 @@ script:
       - component.update: tx_cycles
       - component.update: tx_cal_status
       - component.update: tx_samples
-      - component.update: tx_development_status
+      - component.update: tx_mode
+      - component.update: tx_ip_high
+      - component.update: tx_ip_low
+      - component.update: tx_development_timeout
       - component.update: tx_water_total
       - component.update: tx_volume_status
       - component.update: tx_reading_ack

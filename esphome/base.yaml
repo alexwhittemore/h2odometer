@@ -8,12 +8,26 @@ esphome:
     version: "${firmware_version}"
   includes:
     - meter_reading.h
+    - sensor_mode.h
     - firmware_version.h
+    - sx1276_bw500.h
+  on_boot:
+    # After the radio's setup (priority 400).
+    - priority: 395
+      then:
+        - lambda: id(radio_fix_check) = sx1276_apply_bw500_fix(id(lora));
+        # Logged again later so a log connection after boot can see it.
+        - delay: 20s
+        - lambda: |-
+            ESP_LOGI("radio", "BW500 errata fix: reg 0x36/0x3A = 0x%04X (want 0x0264)", id(radio_fix_check));
 esp32:
   board: heltec_wireless_stick
   framework:
     type: esp-idf
 globals:
+  - id: radio_fix_check
+    type: uint16_t
+    initial_value: "0"
   - id: last_sensor_seen
     type: uint32_t
     initial_value: "0"
@@ -40,6 +54,13 @@ globals:
   - id: reading_request_ms
     type: uint32_t
     initial_value: "0"
+  # Development mode request number: increases each time the switch is turned
+  # on and is kept across restarts, so the sensor can tell a new request from
+  # one it has already served (and timed out of). 0 is sent while off.
+  - id: development_request_id
+    type: uint32_t
+    restore_value: true
+    initial_value: "0"
 logger:
 api:
 ota:
@@ -59,8 +80,10 @@ sx127x:
   cs_pin: GPIO18
   rst_pin: GPIO14
   pa_pin: BOOST
-  pa_power: 2
-  bandwidth: 125_0kHz
+  # 17 dBm, the most PA_BOOST allows; see the sensor's pa_power.
+  pa_power: 17
+  # SF8 at 500 kHz (0.4.9); must match sensor.yaml. See sx1276_bw500.h.
+  bandwidth: 500_0kHz
   crc_enable: true
   frequency: 915MHz
   modulation: LORA
@@ -68,8 +91,15 @@ sx127x:
 
   rx_start: true
   sync_value: 0x12
-  spreading_factor: 7
+  spreading_factor: 8
   coding_rate: CR_4_5
+  # Signal quality of every packet heard, including other devices' packets.
+  on_packet:
+    then:
+      - lambda: |-
+          ESP_LOGD("radio", "packet %u bytes, RSSI %.0f dBm, SNR %.1f dB", unsigned(x.size()), rssi, snr);
+          id(sensor_rssi).publish_state(rssi);
+          id(sensor_snr).publish_state(snr);
 packet_transport:
   id: base_transport
   platform: sx127x
@@ -79,18 +109,42 @@ packet_transport:
   # every three 10 s reports, and on long runs of the 120 s idle reports.
   update_interval: never
   encryption: !secret lora_key
+  # Sent under 2-letter names (broadcast_id), as the sensor's are; the
+  # sensor's remote_ids must match.
   sensors:
-    - requested_reading_whole
-    - requested_reading_thousandths
-    # Last, so the sensor has the rest of the request when the id arrives.
-    - requested_reading_id
+    - id: requested_reading_whole
+      broadcast_id: rw
+    - id: requested_reading_thousandths
+      broadcast_id: rt
+    # Last of the reading, so the sensor has the rest of it when the id arrives.
+    - id: requested_reading_id
+      broadcast_id: ri
+    - id: requested_development_id
+      broadcast_id: di
   binary_sensors:
     - requested_calibration
-    - requested_development
   providers:
     - name: water-meter-sensor
       encryption: !secret lora_key
 sensor:
+  # Signal quality of the last packet from the sensor (set in on_packet).
+  - platform: template
+    id: sensor_rssi
+    name: Sensor Signal Strength
+    unit_of_measurement: dBm
+    device_class: signal_strength
+    state_class: measurement
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    update_interval: never
+  - platform: template
+    id: sensor_snr
+    name: Sensor Signal To Noise
+    unit_of_measurement: dB
+    state_class: measurement
+    entity_category: diagnostic
+    accuracy_decimals: 1
+    update_interval: never
   # The pending meter reading request (all NaN once the sensor acknowledges).
   # Updated only when a reply is sent or Apply is pressed: every publish of a
   # sensor listed under packet_transport makes the base transmit, and the
@@ -110,14 +164,19 @@ sensor:
     update_interval: never
     lambda: |-
       return reading_pending(id(reading_request_id), id(reading_ack).state, id(reading_request_ms), millis()) ? float(id(reading_request_thousandths)) : NAN;
+  - platform: template
+    id: requested_development_id
+    update_interval: never
+    lambda: |-
+      return id(dev_switch).state ? float(id(development_request_id)) : 0.0f;
   - platform: packet_transport
     provider: water-meter-sensor
-    remote_id: tx_reading_ack
+    remote_id: ra
     id: reading_ack
   - platform: packet_transport
     provider: water-meter-sensor
     internal: false
-    remote_id: battery_volts
+    remote_id: bv
     name: Sensor Battery Voltage
     unit_of_measurement: V
     device_class: voltage
@@ -125,78 +184,104 @@ sensor:
   - platform: packet_transport
     provider: water-meter-sensor
     internal: false
-    remote_id: tx_cycles
+    remote_id: cy
     name: Experimental Magnetic Cycles
     accuracy_decimals: 3
     icon: mdi:rotate-3d-variant
   - platform: packet_transport
     provider: water-meter-sensor
     internal: false
-    remote_id: tx_cal_status
+    remote_id: cs
     id: magnetic_status_code
     name: Magnetic Calibration Status Code
     accuracy_decimals: 0
   - platform: packet_transport
     provider: water-meter-sensor
     internal: false
-    remote_id: tx_samples
+    remote_id: sa
     name: Calibration Samples
     accuracy_decimals: 0
   - platform: packet_transport
     provider: water-meter-sensor
     internal: false
-    remote_id: battery_percent
+    remote_id: bp
     name: Sensor Battery Estimate
     unit_of_measurement: "%"
     accuracy_decimals: 0
     device_class: battery
     state_class: measurement
+  # What the sensor is doing (sensor_mode.h): a small code on the air, shown
+  # to Home Assistant only as the Sensor Mode label.
+  - platform: packet_transport
+    provider: water-meter-sensor
+    remote_id: md
+    id: sensor_mode_code
+  # The development request the sensor ended by its 30-minute timeout. When it
+  # is the current one, turn the switch off, so the switch shows what the
+  # sensor is doing and turning it on again starts a new request.
+  - platform: packet_transport
+    provider: water-meter-sensor
+    remote_id: dt
+    id: sensor_development_timeout
+    on_value:
+      - if:
+          condition:
+            lambda: return id(dev_switch).state && std::isfinite(x) && x >= 1 && uint32_t(x) == id(development_request_id);
+          then:
+            - logger.log: "Sensor's development mode timed out; turning the request off"
+            - switch.turn_off: dev_switch
+  # The sensor's Wi-Fi address in development mode (sensor_mode.h).
+  - platform: packet_transport
+    provider: water-meter-sensor
+    remote_id: ih
+    id: sensor_ip_high
+  - platform: packet_transport
+    provider: water-meter-sensor
+    remote_id: il
+    id: sensor_ip_low
   - platform: packet_transport
     provider: water-meter-sensor
     internal: false
-    remote_id: tx_development_status
-    name: Sensor Development Status Code
-    accuracy_decimals: 0
-  - platform: packet_transport
-    provider: water-meter-sensor
-    internal: false
-    remote_id: tx_ulp_health
+    remote_id: uh
     name: Sensor Low Power Sampler Health
     accuracy_decimals: 0
   - platform: packet_transport
     provider: water-meter-sensor
     internal: false
-    remote_id: tx_ulp_rejected
+    remote_id: ur
     name: Sensor Low Power Rejected Samples
     accuracy_decimals: 0
   # Sensor firmware identity, encoded as in firmware_version.h.
   - platform: packet_transport
     provider: water-meter-sensor
+    remote_id: fv
     id: tx_fw_version
   - platform: packet_transport
     provider: water-meter-sensor
+    remote_id: fh
     id: tx_fw_commit_high
   - platform: packet_transport
     provider: water-meter-sensor
+    remote_id: fl
     id: tx_fw_commit_low
   - platform: packet_transport
     provider: water-meter-sensor
     internal: false
-    remote_id: tx_ulp_sample_rate
+    remote_id: us
     name: Sensor Magnetometer Samples Per Second
     unit_of_measurement: "Hz"
     accuracy_decimals: 1
   - platform: packet_transport
     provider: water-meter-sensor
     internal: false
-    remote_id: tx_ulp_read_errors
+    remote_id: ue
     name: Sensor Low Power Read Errors
     accuracy_decimals: 0
 
   - platform: packet_transport
     provider: water-meter-sensor
     internal: false
-    remote_id: tx_water_total
+    remote_id: wt
     name: Water Meter Total
     unit_of_measurement: "ft³"
     device_class: water
@@ -205,7 +290,7 @@ sensor:
   - platform: packet_transport
     provider: water-meter-sensor
     internal: false
-    remote_id: tx_flow_rate
+    remote_id: fr
     name: Water Flow Rate
     unit_of_measurement: "gal/min"
     device_class: volume_flow_rate
@@ -214,36 +299,24 @@ sensor:
   - platform: packet_transport
     provider: water-meter-sensor
     internal: false
-    remote_id: tx_volume_factor
+    remote_id: vf
     name: Calibration Cubic Feet Per Cycle
     unit_of_measurement: "ft³"
     accuracy_decimals: 5
   - platform: packet_transport
     provider: water-meter-sensor
     internal: false
-    remote_id: tx_volume_status
+    remote_id: vs
     id: reading_status_code
     name: Mechanical Meter Reading Status Code
     accuracy_decimals: 0
   - platform: packet_transport
     provider: water-meter-sensor
     internal: true
-    remote_id: tx_heartbeat
+    remote_id: hb
     id: sensor_heartbeat
     on_value:
-      then:
-        - lambda: |-
-            id(has_sensor_seen)=true;
-            id(last_sensor_seen)=millis();
-            ESP_LOGD("link", "sensor heartbeat %.1f; replying", x);
-        # The sensor listens only briefly after each report; answer right
-        # away (the base sends only these replies), with the request current.
-        # (Publishing these also sends them at once; the full update follows.)
-        - component.update: requested_reading_whole
-        - component.update: requested_reading_thousandths
-        - component.update: requested_reading_id
-        - delay: 100ms
-        - component.update: base_transport
+      - script.execute: reply_to_sensor
 text:
   - platform: template
     id: meter_reading_input
@@ -268,6 +341,23 @@ button:
     on_press:
       - script.execute: queue_meter_reading
 script:
+  # Answer a sensor heartbeat. The sensor listens only briefly after each
+  # report; answer right away (the base sends only these replies), with the
+  # requests current. (Publishing these also sends them at once; the full
+  # update follows.)
+  - id: reply_to_sensor
+    mode: single
+    then:
+      - lambda: |-
+          id(has_sensor_seen) = true;
+          id(last_sensor_seen) = millis();
+          ESP_LOGD("link", "sensor heartbeat; replying");
+      - component.update: requested_reading_whole
+      - component.update: requested_reading_thousandths
+      - component.update: requested_reading_id
+      - component.update: requested_development_id
+      - delay: 100ms
+      - component.update: base_transport
   - id: queue_meter_reading
     then:
       - lambda: |-
@@ -292,6 +382,11 @@ switch:
     id: dev_switch
     optimistic: true
     restore_mode: ALWAYS_OFF
+    # Each turn-on is a new numbered request, sent with the next heartbeat reply.
+    on_turn_on:
+      - lambda: |-
+          id(development_request_id) += 1;
+          ESP_LOGI("development", "Request %u", unsigned(id(development_request_id)));
   - platform: template
     name: Magnetic Calibration Capture
     id: cal_switch
@@ -302,10 +397,6 @@ binary_sensor:
     id: requested_calibration
     internal: true
     lambda: return id(cal_switch).state;
-  - platform: template
-    id: requested_development
-    internal: true
-    lambda: return id(dev_switch).state;
   - platform: template
     name: Sensor Link Fresh
     device_class: connectivity
@@ -324,6 +415,19 @@ text_sensor:
     lambda: |-
       char text[48];
       firmware_describe(id(tx_fw_version).state, id(tx_fw_commit_high).state, id(tx_fw_commit_low).state, text, sizeof text);
+      return {text};
+  - platform: template
+    name: Sensor Mode
+    update_interval: 3s
+    lambda: return {sensor_mode_label(id(sensor_mode_code).state)};
+  # 0.0.0.0 unless the sensor is on Wi-Fi in development mode.
+  - platform: template
+    name: Sensor IP Address
+    entity_category: diagnostic
+    update_interval: 3s
+    lambda: |-
+      char text[16];
+      sensor_ip_describe(id(sensor_mode_code).state, id(sensor_ip_high).state, id(sensor_ip_low).state, text, sizeof text);
       return {text};
   - platform: template
     name: Magnetic Calibration Status

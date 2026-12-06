@@ -204,8 +204,8 @@ static inline void ulp_ac_step(UlpAutoCal *ac, UlpPhaseTracker *active, int acti
   if (ac->mode == ULP_AC_TRACKING) {
     if (!active_valid) return;
     if (ac->box_valid && !ulp_ac_in_box(ac, raw)) {
-      active->phase_valid = 0;
       ++active->rejected;
+      ulp_track_gap(active);
       ac->off_score += ULP_AC_OFF_STEP;
       if (ac->off_score >= ULP_AC_OFF_TRIGGER) {
         active->turns_q16 = ac->safe_turns_q16;
@@ -231,7 +231,7 @@ static inline void ulp_ac_step(UlpAutoCal *ac, UlpPhaseTracker *active, int acti
       ulp_track_sample(active, raw[axis_a], raw[axis_b]);
       active->rejected = rejected;
     } else {
-      active->phase_valid = 0;
+      ulp_track_gap(active);
     }
   }
   ulp_ac_learn(ac, raw, active_valid ? active->turns_q16 : 0);

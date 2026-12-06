@@ -46,7 +46,9 @@ RTC_DATA_ATTR double report_cycles_last = NAN, report_cycles_previous = NAN;
 RTC_DATA_ATTR uint64_t report_cycles_rtc_us = 0;
 // Average flow since the previous report (gal/min); NaN until two reports.
 RTC_DATA_ATTR float report_flow_gpm = NAN;
-// More than this many cycles between reports counts as flowing (~0.07 gpm).
+// More than this many cycles between reports counts as flowing (~0.07 gpm)
+// for a mechanical reading (water.apply_reading). The report cadence uses the
+// flow deadband instead (report_still).
 static constexpr double FLOWING_CYCLES = 0.5;
 inline void note_report_cycles(double cycles) {
   const uint64_t now = esp_rtc_get_time_us();
@@ -60,6 +62,14 @@ inline void note_report_cycles(double cycles) {
 }
 inline bool water_flowing(double cycles) {
   return std::isfinite(report_cycles_previous) && std::fabs(cycles - report_cycles_previous) > FLOWING_CYCLES;
+}
+// The disc moved less than the flow deadband between the last two reports, so
+// the last report sent a flow of exactly 0 (flow_gallons_per_minute). Only
+// then may the sensor drop to the long idle period: a stopping flow is always
+// followed by one more 10 s report that shows 0, never a stale rate.
+inline bool report_still() {
+  return std::isfinite(report_cycles_previous) && std::isfinite(report_cycles_last) &&
+         std::fabs(report_cycles_last - report_cycles_previous) < FLOW_DEADBAND_CYCLES;
 }
 // Battery samples survive deep sleep; reset on cold boot (see sensor.yaml).
 RTC_DATA_ATTR BatteryFilter battery_filter;

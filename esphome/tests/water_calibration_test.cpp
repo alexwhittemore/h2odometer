@@ -165,5 +165,8 @@ int main() {
   assert(near(flow_gallons_per_minute(-45.0, 0, 0.00297, 10.0), flow_gallons_per_minute(45.0, 1, 0.00297, 10.0)));
   assert(std::isnan(flow_gallons_per_minute(1.0, 1, 0.003, 0.0)));
   assert(std::isnan(flow_gallons_per_minute(NAN, 1, 0.003, 10.0)));
+  // A stopped disc's wobble reads as no flow.
+  assert(flow_gallons_per_minute(0.07, 1, 0.003, 120.0) == 0.0);
+  assert(flow_gallons_per_minute(0.2, 1, 0.003, 120.0) > 0.0);
   return 0;
 }
