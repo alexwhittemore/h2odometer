@@ -74,7 +74,10 @@ packet_transport:
   id: base_transport
   platform: sx127x
   sx127x_id: lora
-  update_interval: 3s
+  # Transmit only in reply to the sensor's heartbeat. The base cannot receive
+  # while it transmits: periodic sends (every 3 s, formerly) landed on two of
+  # every three 10 s reports, and on long runs of the 120 s idle reports.
+  update_interval: never
   encryption: !secret lora_key
   sensors:
     - requested_reading_whole
@@ -89,19 +92,22 @@ packet_transport:
       encryption: !secret lora_key
 sensor:
   # The pending meter reading request (all NaN once the sensor acknowledges).
+  # Updated only when a reply is sent or Apply is pressed: every publish of a
+  # sensor listed under packet_transport makes the base transmit, and the
+  # half-duplex radio cannot hear the sensor while it does.
   - platform: template
     id: requested_reading_id
-    update_interval: 3s
+    update_interval: never
     lambda: |-
       return reading_pending(id(reading_request_id), id(reading_ack).state, id(reading_request_ms), millis()) ? float(id(reading_request_id)) : NAN;
   - platform: template
     id: requested_reading_whole
-    update_interval: 3s
+    update_interval: never
     lambda: |-
       return reading_pending(id(reading_request_id), id(reading_ack).state, id(reading_request_ms), millis()) ? float(id(reading_request_whole)) : NAN;
   - platform: template
     id: requested_reading_thousandths
-    update_interval: 3s
+    update_interval: never
     lambda: |-
       return reading_pending(id(reading_request_id), id(reading_ack).state, id(reading_request_ms), millis()) ? float(id(reading_request_thousandths)) : NAN;
   - platform: packet_transport
@@ -231,7 +237,11 @@ sensor:
             id(last_sensor_seen)=millis();
             ESP_LOGD("link", "sensor heartbeat %.1f; replying", x);
         # The sensor listens only briefly after each report; answer right
-        # away so pending requests reach it without waiting for the 3 s cycle.
+        # away (the base sends only these replies), with the request current.
+        # (Publishing these also sends them at once; the full update follows.)
+        - component.update: requested_reading_whole
+        - component.update: requested_reading_thousandths
+        - component.update: requested_reading_id
         - delay: 100ms
         - component.update: base_transport
 text:
@@ -272,6 +282,9 @@ script:
           id(reading_request_ms) = millis() | 1;
           ESP_LOGI("meter_reading", "Request %u: %u.%03u", unsigned(id(reading_request_id)),
                    unsigned(whole), unsigned(thousandths));
+      # All three, id last, so the id never goes out with a stale reading.
+      - component.update: requested_reading_whole
+      - component.update: requested_reading_thousandths
       - component.update: requested_reading_id
 switch:
   - platform: template
@@ -328,7 +341,7 @@ text_sensor:
         return {text};
       }
       if (id(reading_request_ms) && !reading_acknowledged(request, id(reading_ack).state)) {
-        snprintf(text, sizeof text, "Not delivered: the sensor did not confirm %u.%03u within 2 minutes. Apply a fresh reading", whole, thousandths);
+        snprintf(text, sizeof text, "Not confirmed: the sensor did not acknowledge %u.%03u within 5 minutes. If the total did not change, apply a fresh reading", whole, thousandths);
         return {text};
       }
       return {reading_status_text(id(reading_status_code).state)};

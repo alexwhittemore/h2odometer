@@ -33,7 +33,9 @@ inline bool parse_meter_reading(const std::string &text, uint32_t &whole, uint32
 
 // A reading is only true when it is taken, so the base stops sending one the
 // sensor has not applied within this time rather than let it apply later.
-static constexpr uint32_t READING_REQUEST_TIMEOUT_MS = 120000;
+// Two of the sensor's idle report periods (IDLE_REPORT_PERIOD_US, 120 s) plus
+// margin, so a press just after a report still reaches the sensor.
+static constexpr uint32_t READING_REQUEST_TIMEOUT_MS = 300000;
 
 inline bool reading_acknowledged(uint32_t request, float ack) {
   return request != 0 && std::isfinite(ack) && ack >= 0 && uint32_t(ack) == request;

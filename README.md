@@ -8,11 +8,11 @@ A battery-powered reader for mechanical water meters, similar in idea to a Flume
 
 - **Sensor:** a Heltec WiFi LoRa 32 V3 (ESP32-S3, SX1262, 128×64 OLED) with an MMC5983MA magnetometer on GPIO 3 (SDA) and GPIO 2 (SCL).
   - The ESP32-S3's low-power RISC-V coprocessor (ULP) samples the magnetometer at about 100 Hz and tracks the disc's phase. It keeps counting while the main processor is in deep sleep.
-  - About every 10 seconds the main processor wakes and reports the cumulative count, water total, flow rate, battery voltage and status to the base. It then listens briefly for commands and goes back to sleep.
+  - The main processor wakes and reports the cumulative count, water total, flow rate, battery voltage and status to the base: about every 10 seconds while water flows or the sensor is learning, and every 2 minutes when idle. The ULP wakes it early when flow starts. After each report it listens briefly for commands and goes back to sleep.
   - Totals and calibration are checkpointed to flash every few minutes. A power loss can lose the most recent few minutes of counting.
   - The model 40 makes about 22.45 nutations per gallon, so 100 Hz sampling covers flows well past the meter's rating.
 - **Base station:** a Heltec Wireless Stick V1 (ESP32, SX1276, 64×32 OLED).
-  - It receives the sensor's reports and exposes them to Home Assistant through the native ESPHome API.
+  - It receives the sensor's reports and exposes them to Home Assistant through the native ESPHome API. It transmits only in reply to a report, since it can't receive while transmitting.
   - Its web page takes mechanical meter readings, which keep the total and the volume calibration up to date, and controls magnetic calibration and the sensor's development mode.
 - **Link:** ESPHome `packet_transport` over LoRa at SF7, 125 kHz bandwidth, encrypted with a shared key. Both radios are set to 915 MHz; change the frequency to suit your region.
 - **Development mode:** turned on from the base. The sensor stays awake, shows diagnostics on its OLED and joins Wi-Fi for wireless firmware updates.
