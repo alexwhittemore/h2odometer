@@ -4,7 +4,7 @@ esphome:
   name: water-meter-base
   friendly_name: Water Meter Base
   project:
-    name: lora-water-meter.base
+    name: h2odometer.base
     version: "${firmware_version}"
   includes:
     - meter_reading.h

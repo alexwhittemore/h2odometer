@@ -1,6 +1,11 @@
-# LoRa water meter reader
+<p align="center"><img src="assets/logo.svg" alt="H2ODometer logo: a water drop with a meter dial" width="96"></p>
 
-A battery-powered reader for mechanical water meters, similar in idea to a Flume. A magnetometer strapped to the meter watches the field of the magnet on the meter's nutating disc. The sensor counts disc movement, converts it to a cumulative water total, and reports over LoRa to a base station. The base bridges to Home Assistant over Wi-Fi and hosts the calibration and diagnostic page.
+<h1 align="center">H2ODometer</h1>
+
+> [!NOTE]
+> This project is under heavy active development! It mostly works as-is, but it's not bug-free, I'm actively working on alternative hardware, and it's missing features on the roadmap. The documentation requires cleanup and build instructions, coming soon!
+
+H2ODometer is a battery-powered LoRa reader for mechanical water meters, similar in idea to a Flume. A magnetometer strapped to the meter watches the field of the magnet on the meter's nutating disc. The sensor counts disc movement, converts it to a cumulative water total, and reports over LoRa to a base station. The base bridges to Home Assistant over Wi-Fi and hosts the calibration and diagnostic page.
 
 **Status: prototype.** It runs on one Badger Recordall Model 40 meter. Accuracy and battery life are not yet validated. Do not rely on the total for billing or leak protection.
 
@@ -44,6 +49,16 @@ The version and commit appear in the boot log, at the top of the sensor's diagno
 | `instructions.md` | User quickstart: wiring, connecting, and the magnetic and volume calibration steps. |
 | `ProjectDirectives.md` | Architecture and requirements for the project. |
 | `esphome/BRINGUP.md` | Bring-up notes, wireless updates, sampling rate and known limitations. |
+
+### Logo (`assets/`)
+
+A water drop with a meter dial.
+
+| File | Purpose |
+| --- | --- |
+| `logo.svg` | Full-colour logo (blue gradient drop, white dial). |
+| `logo-mono.svg`, `logo-black.svg`, `logo-white.svg` | Single colour, with the dial cut out so the background shows through; white is for dark backgrounds. |
+| `logo-512.png`, `logo-180.png`, `logo-32.png` | Transparent PNGs of `logo.svg` for app icons, Home Assistant and favicons. |
 
 ### ESPHome firmware (`esphome/`)
 

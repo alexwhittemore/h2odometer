@@ -4,7 +4,7 @@ This file contains instructions for how to architect the project. It should not 
 
 ## Overall Architecture
 
-This project implements an automated mechanical water meter reader similar to a Flume-brand device. The sensor node uses a magnetometer to track the water meter's measurement disc and communicates over LoRa with a base station. The base station bridges the sensor to Home Assistant over Wi-Fi and hosts the calibration and diagnostic interface.
+This project, H2ODometer, implements an automated mechanical water meter reader similar to a Flume-brand device. The sensor node uses a magnetometer to track the water meter's measurement disc and communicates over LoRa with a base station. The base station bridges the sensor to Home Assistant over Wi-Fi and hosts the calibration and diagnostic interface.
 
 Use off-the-shelf libraries and ESPHome components where practical to minimize novel code. ESPHome is the preferred starting point for both nodes, using LoRa packet transport and the native Home Assistant API where suitable. Custom code is expected for the meter-specific counting, calibration, reliable remote commands, and low-power operation. Confirm that the radio configurations are interoperable on the actual hardware.
 

@@ -1,4 +1,4 @@
-# Water meter quickstart
+# <img src="assets/logo.svg" alt="" height="32" align="top"> H2ODometer quickstart
 
 **Prototype:** Results and battery life are not yet validated. Do not rely on the total for billing or leak protection; a power loss can lose several minutes of readings. The sensor reports about every 10 seconds while water flows, while it is learning the magnetic field, or before it is calibrated, and every 2 minutes when it is idle and calibrated. It can only receive commands just after a report, so they can take up to about 2 minutes to arrive.
 
