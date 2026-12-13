@@ -1,12 +1,21 @@
 # Experimental low-power firmware; physical meter accuracy remains unvalidated.
 packages:
   version: !include version.yaml
+substitutions:
+  # Power-characterization build flag. "0" (default) is the normal firmware:
+  # WATER_POWER_TEST compiles to 0 and all power-test code is compiled out, so
+  # shipping behavior is unchanged. Build the bench variant with the schedule in
+  # power_test.h via:  POWER_TEST=1 ./build-sensor.sh [device]
+  power_test: "0"
 esphome:
   name: water-meter-sensor
   friendly_name: Water Meter Sensor
   project:
     name: h2odometer.sensor
     version: "${firmware_version}"
+  platformio_options:
+    build_flags:
+      - "-DWATER_POWER_TEST=${power_test}"
   includes:
     - firmware_version.h
     - meter_algorithm.h
@@ -22,6 +31,7 @@ esphome:
     - development_request.h
     - sensor_mode.h
     - sx1262_bw500.h
+    - power_test.h
   on_boot:
     - priority: 1100
       then:
@@ -110,6 +120,9 @@ esphome:
             }
             ESP_LOGI("lp", "resume=%d ready=%d wake_cause=%d%s", resume, id(ulp_ready),
                      int(wake_cause), wake_cause == ESP_SLEEP_WAKEUP_ULP ? " (flow)" : "");
+        # Power-test: adopt the scheduled mode before the first report / sleep
+        # decision of this wake. No-op in normal builds.
+        - script.execute: pt_tick
         - script.execute: send_report
 esp32:
   board: esp32-s3-devkitc-1
@@ -219,6 +232,19 @@ globals:
   - id: calibration_started
     type: uint32_t
     initial_value: "0"
+  # Power-characterization build (WATER_POWER_TEST) only; unused otherwise.
+  # pt_allow_sleep gates deep sleep per the schedule; pt_sleep_period_us is the
+  # forced report cadence; pt_current_seg is the last segment driven (resets to
+  # -1 each cold/timer boot, so segment-entry actions re-fire idempotently).
+  - id: pt_allow_sleep
+    type: bool
+    initial_value: "false"
+  - id: pt_sleep_period_us
+    type: uint64_t
+    initial_value: "0"
+  - id: pt_current_seg
+    type: int
+    initial_value: "-1"
 preferences:
   flash_write_interval: 60s
 logger:
@@ -602,6 +628,11 @@ sensor:
     update_interval: never
     lambda: return battery_filter.reported;
 interval:
+  # Power-test sequencer tick (no-op in normal builds). Keeps the scheduled mode
+  # current while awake, well inside the >=2 s listen window before any sleep.
+  - interval: 250ms
+    then:
+      - script.execute: pt_tick
   # While staying awake (development/calibration), keep reporting every 10 s.
   - interval: 10s
     then:
@@ -692,6 +723,15 @@ interval:
               // airtime plus the base's reply, or the radio never receives the
               // reply. 2 s suffices at SF8/500 kHz (~0.15 s TX each way); a slower
               // radio setting would need it widened.
+              #if WATER_POWER_TEST
+              // Power-test: sleep whenever the schedule marks this a deep-sleep
+              // segment (ACTIVE/IDLE), after the same >=2 s listen window so the
+              // report burst energy is faithful. Mode blockers below are bypassed
+              // because the sequencer, not the base, decides the mode here.
+              return id(pt_allow_sleep) && id(report_sent_ms) && uint32_t(millis() - id(report_sent_ms)) > 2000 &&
+                     id(ulp_ready) && id(ulp_last_success_time) &&
+                     uint32_t(millis() - id(ulp_last_success_time)) < 3000;
+              #else
               return id(report_sent_ms) && uint32_t(millis() - id(report_sent_ms)) > 2000 &&
                      id(ulp_ready) && id(ulp_last_success_time) &&
                      uint32_t(millis() - id(ulp_last_success_time)) < 3000 && (meter.cal.valid || ulp_learning()) &&
@@ -703,6 +743,7 @@ interval:
                      (!id(reading_ack_ms) || uint32_t(millis() - id(reading_ack_ms)) > 1000) &&
                      !(id(calibration_request).has_state() && id(calibration_request).state && !id(calibration_inhibited)) &&
                      !development_wanted(id(development_request).state, development_served_rtc);
+              #endif
           then:
             - lambda: |-
                 ESP_LOGD("lp", "sleeping: dev_req=%d dev_served=%u cal_req=%d cal_inh=%d",
@@ -744,12 +785,18 @@ interval:
                       // the base. The ULP counts through the sleep in all cases.
                       // Idle only once a report has sent a flow of exactly 0,
                       // and not straight after development mode ended.
+                      #if WATER_POWER_TEST
+                      // Power-test: the schedule sets the cadence directly. No
+                      // wake-on-flow (no real flow) -- plain timer wake only.
+                      id(sleep_period_us) = id(pt_sleep_period_us);
+                      #else
                       const bool idle_lock = report_still() && meter.cal.valid && !ulp_learning() &&
                                              !id(development_just_ended);
                       id(sleep_period_us) = idle_lock ? IDLE_REPORT_PERIOD_US : REPORT_PERIOD_US;
                       if (id(ulp_ready) && !ulp_set_wake_on_flow(idle_lock))
                         ESP_LOGW("lp", "wake-on-flow %s failed", idle_lock ? "arm" : "disarm");
                       if (idle_lock) esp_sleep_enable_ulp_wakeup();
+                      #endif
                   # Put the SX1262 in cold sleep (~0.6 uA) before deep sleep.
                   # Otherwise it is left in RX/standby and its DIO3-powered TCXO
                   # keeps running (~2-5 mA) for the whole deep-sleep interval.
@@ -831,6 +878,38 @@ interval:
             id(tx_cal_status).publish_state(-2);
           }
 script:
+  # Power-characterization sequencer (WATER_POWER_TEST). Runs on every boot and
+  # every ~250 ms while awake; computes the scheduled segment from the RTC clock
+  # (which survives the ACTIVE/IDLE deep-sleep reboots) and drives the device
+  # into that mode's hardware configuration. In normal builds the body compiles
+  # to nothing, so this is an empty no-op script. See power_test.h.
+  - id: pt_tick
+    then:
+      - lambda: |-
+          #if WATER_POWER_TEST
+          const uint64_t elapsed_ms = esp_rtc_get_time_us() / 1000ULL;
+          const PowerTestConfig cfg = power_test_segment(elapsed_ms);
+          id(pt_allow_sleep) = !cfg.stay_awake;
+          // Clamp the sleep so a long IDLE sleep lands on the segment boundary
+          // instead of overshooting (and skipping) the shorter CALIBRATION.
+          const uint64_t boundary_us = power_test_ms_to_boundary(elapsed_ms) * 1000ULL;
+          id(pt_sleep_period_us) = boundary_us < cfg.cadence_us ? boundary_us : cfg.cadence_us;
+          if (id(ulp_ready)) ulp_meter_state().force_rate = cfg.ulp_rate;
+          if ((int) cfg.segment != id(pt_current_seg)) {
+            id(pt_current_seg) = (int) cfg.segment;
+            ESP_LOGI("POWERTEST", "enter=%s t=%llu ms cadence=%llus awake=%d ulp=%u wifi=%d oled=%d",
+                     power_test_segment_name(cfg.segment), (unsigned long long) elapsed_ms,
+                     (unsigned long long) (cfg.cadence_us / 1000000ULL), (int) cfg.stay_awake,
+                     (unsigned) cfg.ulp_rate, (int) cfg.wifi, (int) cfg.oled);
+            // The OLED follows meter.collecting || development_active (the 100 ms
+            // interval), so driving those two drives the panel for free.
+            meter.collecting = cfg.collecting;
+            if (cfg.collecting) id(calibration_started) = millis();
+            id(development_active) = cfg.development;
+            if (cfg.wifi) id(sensor_wifi).enable();
+            else id(sensor_wifi).disable();
+          }
+          #endif
   # Stores the magnetic calibration (and the count and volume calibration)
   # after it changes.
   - id: save_calibration

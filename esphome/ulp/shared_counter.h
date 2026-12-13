@@ -25,6 +25,12 @@ typedef struct {
   // flowing so active flow cannot cause repeated early wakes.
   int64_t wake_baseline_q16;
   uint32_t wake_enabled;
+  // Power-characterization build only (WATER_POWER_TEST): the CPU forces the
+  // ULP measurement rate independent of calibration/movement, so each power
+  // mode can be measured without real magnetic phenomena. 0 = normal adaptive
+  // logic (the only value normal firmware ever writes), 1 = sample every wake
+  // (full rate), 2 = gate to the idle divider. See ulp/meter_counter.c.
+  uint32_t force_rate;
 } UlpCounterState;
 
 static inline int ulp_counter_active_valid(const UlpCounterState *s) {

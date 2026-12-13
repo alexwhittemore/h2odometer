@@ -57,7 +57,15 @@ int main(void) {
   // While learning or unlocked we always sample at full rate.
   UlpCounterState *s = (UlpCounterState *)&counter;
   int locked = counter.enabled && s->autocal.mode != ULP_AC_LEARNING && s->tracker.phase_valid;
-  int active = !locked || fast_hold > 0 || (counter.wakes % ULP_IDLE_DIVIDER) == 0u;
+  int active;
+  // force_rate is 0 in every normal build (the CPU never writes it unless the
+  // WATER_POWER_TEST firmware is running), so this is a pass-through there.
+  if (counter.force_rate == 1u)
+    active = 1;  // full rate, regardless of lock/movement
+  else if (counter.force_rate == 2u)
+    active = (counter.wakes % ULP_IDLE_DIVIDER) == 0u;  // forced idle (gated) rate
+  else
+    active = !locked || fast_hold > 0 || (counter.wakes % ULP_IDLE_DIVIDER) == 0u;
 
   if (!bandwidth_configured) {
     uint8_t bandwidth = MMC_CTRL1_BW_200HZ;
