@@ -1,0 +1,32 @@
+# Heltec WiFi LoRa 32 V3 (ESP32-S3, 8 MB flash). Deep-sleep water sensor.
+CONFIG_IDF_TARGET="esp32s3"
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+
+# Keep the RTC peripheral domain powered in deep sleep (the ULP + its RTC I2C
+# magnetometer sampling live there; added with the ULP port).
+CONFIG_ESP_SLEEP_POWER_DOWN_FLASH=y
+CONFIG_PM_ENABLE=n
+
+# ULP RISC-V coprocessor: runs the MMC5983MA sampler + phase/turn counter in
+# deep sleep (ulp/meter_counter.c). RESERVE_MEM matches the ESPHome build's
+# esp32_ulp reserve_memory (program ~2.5 KB + data ~0.5 KB + stack). The RTC
+# I2C read/write timeout default (500 cycles) is too short for a real bus; the
+# ULP I2C driver's own test app raises it to 5000, so do the same.
+CONFIG_ULP_COPROC_ENABLED=y
+CONFIG_ULP_COPROC_TYPE_RISCV=y
+CONFIG_ULP_COPROC_RESERVE_MEM=5120
+CONFIG_ULP_RISCV_I2C_RW_TIMEOUT=5000
+
+# Smaller logger; UART0 console as on the ESPHome build.
+CONFIG_LOG_DEFAULT_LEVEL_INFO=y
+CONFIG_BOOTLOADER_LOG_LEVEL_WARN=y
+
+# OTA layout (partitions.csv): two app slots + otadata, so development mode can
+# flash a new image to the inactive slot over HTTP and boot into it.
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# Development-mode web/OTA server (ota_http.cpp): raw POST bodies, Basic auth.
+CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
