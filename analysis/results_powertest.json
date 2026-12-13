@@ -1,0 +1,98 @@
+{
+  "provenance": {
+    "firmware_stack": "esphome",
+    "firmware": "ESPHome sensor (esphome/sensor.yaml)",
+    "firmware_version": "0.4.9",
+    "git_commit": "8d2c5c3-dirty",
+    "radio_protocol": "ESPHome packet_transport (~204 B/report), LoRa SF8/500 kHz",
+    "superseded_by": "ESP-IDF sensor (sensor-idf/, 0.5.x) with compact H2 protocol -- not yet measured",
+    "measured": "2026-12-12",
+    "build": "power-test build (WATER_POWER_TEST=1)"
+  },
+  "calibration": {
+    "a_volts": -0.0005307515758712758,
+    "b_volts_per_mA": 0.0009879828687481638,
+    "mV_per_mA": 0.9879828687481638,
+    "offset_mA": 0.5372072660974084,
+    "n": 355,
+    "r2": 0.973891617856477,
+    "resid_rms_mA": 4553.111089116725,
+    "offset_s": -1.0
+  },
+  "schedule": {
+    "t_start_s": 646.5,
+    "awake_blocks_s": [
+      [
+        367.5,
+        646.5
+      ],
+      [
+        1057.5,
+        1200.5
+      ]
+    ],
+    "segment_calibration": {
+      "a_volts": -0.001746930848435965,
+      "b_volts_per_mA": 0.0010301003775205644,
+      "mV_per_mA": 1.0301003775205644,
+      "offset_mA": 1.6958840968884996,
+      "n": 4,
+      "r2": 0.9999603666067438,
+      "resid_rms_mA": 145.94570402426052
+    },
+    "segments": {
+      "CALIBRATION": {
+        "window_s": [
+          367.5,
+          457.5
+        ],
+        "cr_samples": 110670,
+        "mean_mA_cr": 55.71655715189301,
+        "life_days_cr": 2.019148449774193,
+        "hp_V_mean": 0.05571973079999999,
+        "hp_readings": 25,
+        "mean_mA_hp": 55.78743868316728,
+        "life_days_hp": 2.016582991718252
+      },
+      "DEV": {
+        "window_s": [
+          457.5,
+          646.5
+        ],
+        "cr_samples": 213752,
+        "mean_mA_cr": 58.34602595531271,
+        "life_days_cr": 1.9281518862341007,
+        "hp_V_mean": 0.058216223877551015,
+        "hp_readings": 49,
+        "mean_mA_hp": 58.210982186335436,
+        "life_days_hp": 1.9326250094850397
+      },
+      "ACTIVE": {
+        "window_s": [
+          646.5,
+          766.5
+        ],
+        "cr_samples": 151108,
+        "mean_mA_cr": 21.540767265796646,
+        "life_days_cr": 5.222655191982522,
+        "hp_V_mean": 0.020653510294117647,
+        "hp_readings": 34,
+        "mean_mA_hp": 21.74588188820115,
+        "life_days_hp": 5.173393315496673
+      },
+      "IDLE": {
+        "window_s": [
+          766.5,
+          1057.5
+        ],
+        "cr_samples": 378282,
+        "mean_mA_cr": 3.464531539962251,
+        "life_days_cr": 32.47192259685008,
+        "hp_V_mean": 0.0016766892941176468,
+        "hp_readings": 85,
+        "mean_mA_hp": 3.3235791552607834,
+        "life_days_hp": 33.849050901022615
+      }
+    }
+  }
+}

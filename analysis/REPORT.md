@@ -1,5 +1,8 @@
 # Sensor power analysis — deep-sleep/report cycle at 3.7 V
 
+> **Tags:** `firmware: esphome` · `sensor.yaml 0.3.3-era` · `historical` — superseded by
+> [POWER_MODES_REPORT.md](POWER_MODES_REPORT.md) (ESPHome v0.4.9).
+
 **Date:** 2026-11-26 · **Firmware:** 0.3.3-era `sensor.yaml` (BattLab reports device fw 1.002)
 **Instrument:** BattLab-One (`esphome/tools/battlab.py`), 3.7 V preset (≈50 %‑charged LiPo),
 high current range (800 µA–500 mA), measured stream rate **1251 S/s**, 120 s capture.

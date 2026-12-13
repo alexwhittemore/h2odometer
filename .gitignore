@@ -7,3 +7,4 @@ esphome/secrets.yaml
 esphome/.esphome/
 
 esphome/firmware-sensor.ota.bin
+__pycache__/

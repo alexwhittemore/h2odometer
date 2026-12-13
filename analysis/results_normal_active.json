@@ -1,0 +1,35 @@
+{
+  "provenance": {
+    "firmware_stack": "esphome",
+    "firmware": "ESPHome sensor (esphome/sensor.yaml)",
+    "firmware_version": "0.4.9",
+    "git_commit": "8d2c5c3-dirty",
+    "radio_protocol": "ESPHome packet_transport (~204 B/report), LoRa SF8/500 kHz",
+    "superseded_by": "ESP-IDF sensor (sensor-idf/, 0.5.x) with compact H2 protocol -- not yet measured",
+    "measured": "2026-12-12",
+    "build": "shipping build (WATER_POWER_TEST=0), ACTIVE 10 s cadence"
+  },
+  "calibration": {
+    "a_volts": 0.005858974944347259,
+    "b_volts_per_mA": 0.0006801740678740812,
+    "mV_per_mA": 0.6801740678740812,
+    "offset_mA": -8.61393461038552,
+    "n": 58,
+    "resid_rms_mA": 17043.723080062515
+  },
+  "normal": {
+    "duration_s": 195.165,
+    "cr_samples": 257228,
+    "cr_rate_sps": 1318.0027156508595,
+    "mean_mA_cr": 19.83986716065125,
+    "floor_mA_p10": 4.409494630342374,
+    "peak_inst_mA": 177.69,
+    "peak_1s_mA": 78.42814625850333,
+    "report_period_s": 10.0,
+    "n_bursts": 19,
+    "life_days_cr": 5.6704008695745305,
+    "mean_mA_hp": 20.398179001958933,
+    "life_days_hp": 5.5151981943680415,
+    "hp_readings": 60
+  }
+}
