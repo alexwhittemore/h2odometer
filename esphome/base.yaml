@@ -11,6 +11,7 @@ esphome:
     - sensor_mode.h
     - firmware_version.h
     - sx1276_bw500.h
+    - lora_protocol.h
   on_boot:
     # After the radio's setup (priority 400).
     - priority: 395
@@ -100,6 +101,77 @@ sx127x:
           ESP_LOGD("radio", "packet %u bytes, RSSI %.0f dBm, SNR %.1f dB", unsigned(x.size()), rssi, snr);
           id(sensor_rssi).publish_state(rssi);
           id(sensor_snr).publish_state(snr);
+          // H2ODometer compact protocol (lora_protocol.h). The "H2" magic lets us
+          // decode our own binary frames here while packet_transport still serves
+          // the legacy ESPHome sensor on the same radio (dual-format). Unknown
+          // values publish NaN, matching packet_transport's behaviour.
+          const uint8_t *b = x.data();
+          const int blen = (int) x.size();
+          if (blen >= 4 && b[0] == H2O_MAGIC0 && b[1] == H2O_MAGIC1 &&
+              b[2] == H2O_PROTO_VERSION && b[3] == H2O_MSG_REPORT) {
+            H2oReport r;
+            if (h2o_unpack_report(b, blen, &r)) {
+              id(sensor_mode_code).publish_state(r.mode == H2O_U8_NONE ? NAN : float(r.mode));
+              id(magnetic_status_code).publish_state(r.cal_status == H2O_U8_NONE ? NAN : float(r.cal_status));
+              id(reading_status_code).publish_state(r.reading_status == H2O_U8_NONE ? NAN : float(r.reading_status));
+              id(sensor_battery_pct).publish_state(r.battery_pct == H2O_U8_NONE ? NAN : float(r.battery_pct));
+              id(sensor_battery_voltage).publish_state(r.battery_mv == H2O_U16_NONE ? NAN : r.battery_mv / 1000.0f);
+              id(sensor_water_total).publish_state(r.total_mcf == H2O_I64_NONE ? NAN : double(r.total_mcf) / 1000.0);
+              id(sensor_flow_rate).publish_state(r.flow_mgpm == H2O_I32_NONE ? NAN : r.flow_mgpm / 1000.0f);
+              id(reading_ack).publish_state(float(r.reading_ack));
+              if (r.ext_present & H2O_X_DIAG) {
+                id(sensor_cycles).publish_state(r.cycles);
+                id(sensor_sample_rate).publish_state(r.sample_hz_x10 / 10.0f);
+                id(sensor_cal_samples).publish_state(float(r.cal_samples));
+                id(sensor_ulp_health).publish_state(float(r.ulp_health));
+                id(sensor_ulp_rejected).publish_state(float(r.ulp_rejected));
+                id(sensor_ulp_errors).publish_state(float(r.ulp_errors));
+              }
+              if (r.ext_present & H2O_X_FW) {
+                id(tx_fw_version).publish_state(float(r.fw_version));
+                float fh = NAN, fl = NAN; h2o_fw_commit_halves(r.fw_commit, &fh, &fl);
+                id(tx_fw_commit_high).publish_state(fh);
+                id(tx_fw_commit_low).publish_state(fl);
+              }
+              if (r.ext_present & H2O_X_CAL) id(sensor_cf_per_cycle).publish_state(r.cf_per_cycle);
+              if (r.ext_present & H2O_X_DEV) {
+                id(sensor_ip_high).publish_state(float((r.ip >> 16) & 0xFFFF));
+                id(sensor_ip_low).publish_state(float(r.ip & 0xFFFF));
+                id(sensor_development_timeout).publish_state(float(r.dev_timeout_id));
+              }
+              ESP_LOGI("h2o", "report v1 id=%u seq=%u mode=%u total=%.3f ft3 batt=%u%% exts=0x%X %u B",
+                       r.sensor_id, r.seq, r.mode, double(r.total_mcf) / 1000.0, r.battery_pct,
+                       unsigned(r.ext_present), unsigned(blen));
+              // Answer with a packed H2oReply (raw TX), the compact-protocol
+              // equivalent of reply_to_sensor's packet_transport send: the ESP-IDF
+              // sensor listens briefly after each report. transmit_packet blocks
+              // until TX-done and returns the radio to RX (rx_start). The legacy
+              // packet_transport reply path (reply_to_sensor on hb) is untouched,
+              // so an ESPHome sensor on the same radio still works (dual-format).
+              H2oReply reply;
+              memset(&reply, 0, sizeof(reply));
+              reply.sensor_id = 0;  // broadcast (a single sensor, as today)
+              const bool pending = reading_pending(id(reading_request_id), id(reading_ack).state,
+                                                    id(reading_request_ms), millis());
+              reply.reading_req_id = pending ? (uint16_t) id(reading_request_id) : 0;
+              reply.reading_whole = pending ? (int32_t) id(reading_request_whole) : 0;
+              reply.reading_thou = pending ? (uint16_t) id(reading_request_thousandths) : 0;
+              reply.dev_req_id = id(dev_switch).state ? (uint16_t) id(development_request_id) : 0;
+              reply.flags = id(cal_switch).state ? H2O_REPLY_CALIBRATE : 0;
+              uint8_t rbuf[H2O_REPLY_LEN];
+              const int rn = h2o_pack_reply(&reply, rbuf, sizeof rbuf);
+              if (rn > 0) {
+                std::vector<uint8_t> out(rbuf, rbuf + rn);
+                id(lora).transmit_packet(out);
+                id(has_sensor_seen) = true;
+                id(last_sensor_seen) = millis();
+                ESP_LOGI("h2o", "replied: reading=%u whole=%d dev=%u cal=%d (%d B)", reply.reading_req_id,
+                         (int) reply.reading_whole, reply.dev_req_id, (reply.flags & H2O_REPLY_CALIBRATE) ? 1 : 0, rn);
+              }
+            } else {
+              ESP_LOGW("h2o", "H2 frame failed to decode (%d bytes)", blen);
+            }
+          }
 packet_transport:
   id: base_transport
   platform: sx127x
@@ -177,6 +249,7 @@ sensor:
     provider: water-meter-sensor
     internal: false
     remote_id: bv
+    id: sensor_battery_voltage
     name: Sensor Battery Voltage
     unit_of_measurement: V
     device_class: voltage
@@ -185,6 +258,7 @@ sensor:
     provider: water-meter-sensor
     internal: false
     remote_id: cy
+    id: sensor_cycles
     name: Experimental Magnetic Cycles
     accuracy_decimals: 3
     icon: mdi:rotate-3d-variant
@@ -199,12 +273,14 @@ sensor:
     provider: water-meter-sensor
     internal: false
     remote_id: sa
+    id: sensor_cal_samples
     name: Calibration Samples
     accuracy_decimals: 0
   - platform: packet_transport
     provider: water-meter-sensor
     internal: false
     remote_id: bp
+    id: sensor_battery_pct
     name: Sensor Battery Estimate
     unit_of_measurement: "%"
     accuracy_decimals: 0
@@ -243,12 +319,14 @@ sensor:
     provider: water-meter-sensor
     internal: false
     remote_id: uh
+    id: sensor_ulp_health
     name: Sensor Low Power Sampler Health
     accuracy_decimals: 0
   - platform: packet_transport
     provider: water-meter-sensor
     internal: false
     remote_id: ur
+    id: sensor_ulp_rejected
     name: Sensor Low Power Rejected Samples
     accuracy_decimals: 0
   # Sensor firmware identity, encoded as in firmware_version.h.
@@ -268,6 +346,7 @@ sensor:
     provider: water-meter-sensor
     internal: false
     remote_id: us
+    id: sensor_sample_rate
     name: Sensor Magnetometer Samples Per Second
     unit_of_measurement: "Hz"
     accuracy_decimals: 1
@@ -275,6 +354,7 @@ sensor:
     provider: water-meter-sensor
     internal: false
     remote_id: ue
+    id: sensor_ulp_errors
     name: Sensor Low Power Read Errors
     accuracy_decimals: 0
 
@@ -282,6 +362,7 @@ sensor:
     provider: water-meter-sensor
     internal: false
     remote_id: wt
+    id: sensor_water_total
     name: Water Meter Total
     unit_of_measurement: "ft³"
     device_class: water
@@ -291,6 +372,7 @@ sensor:
     provider: water-meter-sensor
     internal: false
     remote_id: fr
+    id: sensor_flow_rate
     name: Water Flow Rate
     unit_of_measurement: "gal/min"
     device_class: volume_flow_rate
@@ -300,6 +382,7 @@ sensor:
     provider: water-meter-sensor
     internal: false
     remote_id: vf
+    id: sensor_cf_per_cycle
     name: Calibration Cubic Feet Per Cycle
     unit_of_measurement: "ft³"
     accuracy_decimals: 5
