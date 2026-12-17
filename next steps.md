@@ -113,6 +113,8 @@ Still open from this step:
 
 ## 3. Multiple magnetic sensors, starting with the TMAG5273
 
+**2026-12-14 — On-meter test: pause TMAG5273 development.** The Heltec V4's OLED traces clearly showed the meter's rotating field on the TMAG5273A2. Even on the strongest axis, noise was a substantial fraction of the signal. This was a visual test, not a validation of counting accuracy. Filtering or the lower-range A1 might make reliable counting possible, but neither is proven. The TMAG bench firmware has been removed; retain these findings for reference. When the new boards arrive, test the LIS2MDL, MLX90393 and LIS3MDL against the existing MMC5983MA.
+
 **Sensor-independent:** the counting and relearning logic works on three integer axes and doesn't care which chip produced them.
 
 **Chip-specific, and moving into one profile per sensor:**
@@ -137,7 +139,7 @@ The fix is to derive these thresholds from each profile's measured noise and sig
 - The split between chip and coprocessor was never measured, because the BattLab meter failed.
 - Measure with the serial-log method before and after.
 
-**Plan:**
+**Original TMAG plan (on hold):**
 1. **Go/no-go bench test** (a small ESP-IDF program, which also tests the ULP build on ESP-IDF):
    - read the MMC5983MA and the TMAG5273 side by side on the meter;
    - compare signal amplitude against noise;
@@ -208,17 +210,17 @@ This is the prerequisite for supporting meters other than the Badger Recordall 4
 
 ## Suggested order
 
-1. **TMAG5273 go/no-go bench test** as a small ESP-IDF program. It settles the sensor question and tests the ESP-IDF ULP build cheaply.
+1. **Screen alternative sensors on the meter** when they arrive. TMAG5273 work is paused (section 3).
 2. **Compact protocol:** define and version it; build the base's ESPHome decoder component.
 3. **ESP-IDF sensor port** to 0.4.8 parity, running side by side with the ESPHome sensor through the dual-format base.
 4. **Raw capture and replay tool:** the replay tool first (it is host-only), then capture on the ESP-IDF sensor.
-5. **Per-sensor profiles and the TMAG5273 driver,** tuned using captures. Then interrupt-driven sampling.
+5. **Per-sensor profiles and drivers for promising candidates,** tuned using captures. Then interrupt-driven sampling.
 6. **Pairing, browser flashing, guided bring-up and release CI,** before anyone else installs it.
 7. **Very long-range: STM32WL sensor port for extremely low-power**
 
 ## Open questions
 
-- **TMAG5273 signal:** is the meter magnet's field at the strap position far enough above the TMAG5273's noise? Only the bench test answers this.
+- **Sensor selection:** which alternative reliably counts slow and fast flow without false counts at rest?
 - **Next hardware:** what is the alternative hardware? A LoRa SoC like the STM32WL would also rule out ESPHome, and could reach microamp sleep current, which the ESP32-S3 can't while sampling. The portable core keeps that option open.
 - **Base reply contents:** should the base's reply carry anything new, such as a time sync or a configuration push for profile values?
 - **Region:** which regions to support first; this sets frequency plans and transmit power limits.

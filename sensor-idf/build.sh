@@ -19,6 +19,11 @@ build_root=${H2O_IDF_BUILD_ROOT:-/tmp/h2o-idf-build}       # space-free mirror
 
 mkdir -p "$build_root"
 
+if [ "${H2O_SENSOR:-mmc5983ma}" != mmc5983ma ]; then
+  echo 'Unsupported H2O_SENSOR; expected mmc5983ma' >&2
+  exit 1
+fi
+
 # Development mode needs the Wi-Fi/OTA credentials. Keep them in exactly one
 # place -- the existing esphome/secrets.yaml -- by generating the gitignored
 # main/wifi_secrets.h from it each build (never committed). The example header
