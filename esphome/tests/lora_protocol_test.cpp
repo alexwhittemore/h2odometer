@@ -51,12 +51,22 @@ int main() {
   expect_eq_report_core(r, d);
   assert(d.ext_present == 0);
 
+  // Each source can independently be unavailable. Negative values are signed.
+  r.temperature_x10 = -124;
+  r.die_x10 = INT16_MIN;
+  n = h2o_pack_report(&r, H2O_X_TEMP, buf, sizeof buf);
+  assert(n == 37 && h2o_unpack_report(buf, n, &d));
+  assert(d.ext_present == H2O_X_TEMP && d.temperature_x10 == -124 && d.die_x10 == INT16_MIN);
+  assert(!h2o_pack_report(&r, H2O_X_TEMP, buf, n-1));
+  r.die_x10 = 413;
+
   // All extensions round-trip.
-  n = h2o_pack_report(&r, H2O_X_DIAG | H2O_X_FW | H2O_X_CAL | H2O_X_DEV, buf, sizeof buf);
+  n = h2o_pack_report(&r, H2O_X_DIAG | H2O_X_FW | H2O_X_CAL | H2O_X_DEV | H2O_X_TEMP, buf, sizeof buf);
   assert(n > 31);
   assert(h2o_unpack_report(buf, n, &d) == 1);
   expect_eq_report_core(r, d);
-  assert(d.ext_present == (H2O_X_DIAG | H2O_X_FW | H2O_X_CAL | H2O_X_DEV));
+  assert(d.ext_present == (H2O_X_DIAG | H2O_X_FW | H2O_X_CAL | H2O_X_DEV | H2O_X_TEMP));
+  assert(d.temperature_x10 == -124 && d.die_x10 == 413);
   assert(std::fabs(d.cycles - r.cycles) < 1e-3f);
   assert(d.sample_hz_x10 == r.sample_hz_x10 && d.cal_samples == r.cal_samples);
   assert(d.ulp_health == r.ulp_health && d.ulp_rejected == r.ulp_rejected && d.ulp_errors == r.ulp_errors);

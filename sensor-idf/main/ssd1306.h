@@ -18,6 +18,7 @@ bool oled_init(void);
 
 // Clear the in-RAM framebuffer (does not touch the panel until oled_display()).
 void oled_clear(void);
+void oled_pixel(unsigned column, unsigned row);
 
 // Draw a NUL-terminated string into the framebuffer at pixel column `col` on
 // text page `page` (0..7, each 8 px tall). Clipped at the right/bottom edges.

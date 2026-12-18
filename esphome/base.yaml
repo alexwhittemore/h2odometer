@@ -12,7 +12,13 @@ esphome:
     - firmware_version.h
     - sx1276_bw500.h
     - lora_protocol.h
+    - v4_link.h
+    - v3_reference.h
+    - v4_base.h
   on_boot:
+    - priority: -100
+      then:
+        - lambda: esphome::web_server_base::global_web_server_base->add_handler(&v4_base);
     # After the radio's setup (priority 400).
     - priority: 395
       then:
@@ -94,27 +100,72 @@ sx127x:
   sync_value: 0x12
   spreading_factor: 8
   coding_rate: CR_4_5
-  # Signal quality of every packet heard, including other devices' packets.
   on_packet:
     then:
       - lambda: |-
           ESP_LOGD("radio", "packet %u bytes, RSSI %.0f dBm, SNR %.1f dB", unsigned(x.size()), rssi, snr);
-          id(sensor_rssi).publish_state(rssi);
-          id(sensor_snr).publish_state(snr);
           // H2ODometer compact protocol (lora_protocol.h). The "H2" magic lets us
           // decode our own binary frames here while packet_transport still serves
           // the legacy ESPHome sensor on the same radio (dual-format). Unknown
           // values publish NaN, matching packet_transport's behaviour.
           const uint8_t *b = x.data();
           const int blen = (int) x.size();
+          if (blen >= 4 && b[0] == H2O_MAGIC0 && b[1] == H2O_MAGIC1 && b[3] == v4::report_type) {
+            v4::Report report{};
+            if (!v4::unpack(b, blen, report)) return;
+            v3_reference.observe(report, millis());
+            const auto cmd = v4_base.receive(report, rssi);
+            uint8_t frame[v4::reply_size], reading_frame[v4::reading_size];
+            id(v4_die_temperature).publish_state(report.die_x10 == INT16_MIN ? NAN : report.die_x10 / 10.0f);
+            id(v4_temperature).publish_state(report.temperature_c());
+            std::vector<uint8_t> response;
+            if (cmd.command == v4::reading) {
+              v4::reading_reply(report.seq, cmd, reading_frame);
+              response.assign(reading_frame, reading_frame + sizeof reading_frame);
+            } else {
+              v4::reply(report.seq, cmd, frame);
+              response.assign(frame, frame + sizeof frame);
+            }
+            id(lora).transmit_packet(response);
+            // Publish only after the time-sensitive LoRa reply.
+            id(dev_turns).publish_state(report.turns);
+            id(dev_seq).publish_state(report.seq);
+            id(dev_mode).publish_state(report.mode);
+            id(dev_axes).publish_state(report.axes);
+            id(dev_samples).publish_state(report.samples);
+            id(dev_wakes).publish_state(report.wakes);
+            id(dev_errors).publish_state(report.supports_meter ? report.errors : NAN);
+            id(dev_gaps).publish_state(report.gaps);
+            id(dev_rejected).publish_state(report.rejected);
+            id(dev_rssi).publish_state(rssi);
+            id(dev_battery).publish_state(report.battery_mv ? report.battery_mv / 1000.0f : NAN);
+            id(dev_total).publish_state(report.total_mcf == H2O_I64_NONE ? NAN : double(report.total_mcf) / 1000.0);
+            id(dev_factor).publish_state(report.factor > 0 ? report.factor : NAN);
+            id(dev_reading).publish_state(report.supports_meter ? report.reading_status : NAN);
+            ESP_LOGI("v4", "seq=%u mode=%u axes=%u turns=%.4f samples=%u wakes=%u errors=%u rssi=%.0f",
+                     report.seq, report.mode, report.axes, double(report.turns), unsigned(report.samples),
+                     unsigned(report.wakes), unsigned(report.errors), rssi);
+            return;
+          }
+          if (blen >= 2 && (b[0] != H2O_MAGIC0 || b[1] != H2O_MAGIC1)) {
+            id(sensor_rssi).publish_state(rssi);
+            id(sensor_snr).publish_state(snr);
+          }
           if (blen >= 4 && b[0] == H2O_MAGIC0 && b[1] == H2O_MAGIC1 &&
               b[2] == H2O_PROTO_VERSION && b[3] == H2O_MSG_REPORT) {
             H2oReport r;
             if (h2o_unpack_report(b, blen, &r)) {
+              if (r.sensor_id != 1) return;
+              v4_base.production(r);
+              id(sensor_rssi).publish_state(rssi);
+              id(sensor_snr).publish_state(snr);
               id(sensor_mode_code).publish_state(r.mode == H2O_U8_NONE ? NAN : float(r.mode));
               id(magnetic_status_code).publish_state(r.cal_status == H2O_U8_NONE ? NAN : float(r.cal_status));
               id(reading_status_code).publish_state(r.reading_status == H2O_U8_NONE ? NAN : float(r.reading_status));
               id(sensor_battery_pct).publish_state(r.battery_pct == H2O_U8_NONE ? NAN : float(r.battery_pct));
+              const bool temperatures = r.ext_present & H2O_X_TEMP;
+              id(v3_die_temperature).publish_state(temperatures && r.die_x10 != INT16_MIN ? r.die_x10 / 10.0f : NAN);
+              id(v3_temperature).publish_state(temperatures && r.temperature_x10 != INT16_MIN ? r.temperature_x10 / 10.0f : NAN);
               id(sensor_battery_voltage).publish_state(r.battery_mv == H2O_U16_NONE ? NAN : r.battery_mv / 1000.0f);
               id(sensor_water_total).publish_state(r.total_mcf == H2O_I64_NONE ? NAN : double(r.total_mcf) / 1000.0);
               id(sensor_flow_rate).publish_state(r.flow_mgpm == H2O_I32_NONE ? NAN : r.flow_mgpm / 1000.0f);
@@ -150,7 +201,7 @@ sx127x:
               // so an ESPHome sensor on the same radio still works (dual-format).
               H2oReply reply;
               memset(&reply, 0, sizeof(reply));
-              reply.sensor_id = 0;  // broadcast (a single sensor, as today)
+              reply.sensor_id = r.sensor_id;
               const bool pending = reading_pending(id(reading_request_id), id(reading_ack).state,
                                                     id(reading_request_ms), millis());
               reply.reading_req_id = pending ? (uint16_t) id(reading_request_id) : 0;
@@ -158,11 +209,13 @@ sx127x:
               reply.reading_thou = pending ? (uint16_t) id(reading_request_thousandths) : 0;
               reply.dev_req_id = id(dev_switch).state ? (uint16_t) id(development_request_id) : 0;
               reply.flags = id(cal_switch).state ? H2O_REPLY_CALIBRATE : 0;
+              v3_reference.reply(r, reply, millis());
               uint8_t rbuf[H2O_REPLY_LEN];
               const int rn = h2o_pack_reply(&reply, rbuf, sizeof rbuf);
               if (rn > 0) {
                 std::vector<uint8_t> out(rbuf, rbuf + rn);
                 id(lora).transmit_packet(out);
+                id(main_seq).publish_state(r.seq);
                 id(has_sensor_seen) = true;
                 id(last_sensor_seen) = millis();
                 ESP_LOGI("h2o", "replied: reading=%u whole=%d dev=%u cal=%d (%d B)", reply.reading_req_id,
@@ -199,6 +252,125 @@ packet_transport:
     - name: water-meter-sensor
       encryption: !secret lora_key
 sensor:
+  # Independent Recorder channels. Keep the experimental meter out of production dashboard totals.
+  - platform: template
+    id: dev_turns
+    name: Dev V4 Magnetic Cycles
+    update_interval: never
+    accuracy_decimals: 4
+  - platform: template
+    id: dev_seq
+    name: Dev V4 Report Sequence
+    update_interval: never
+    accuracy_decimals: 0
+  - platform: template
+    id: dev_mode
+    name: Dev V4 Mode Code
+    update_interval: never
+    accuracy_decimals: 0
+  - platform: template
+    id: dev_axes
+    name: Dev V4 Axis Pair Code
+    update_interval: never
+    accuracy_decimals: 0
+  - platform: template
+    id: dev_samples
+    name: Dev V4 Samples
+    update_interval: never
+    accuracy_decimals: 0
+  - platform: template
+    id: dev_wakes
+    name: Dev V4 Magnetic Wakes
+    update_interval: never
+    accuracy_decimals: 0
+  - platform: template
+    id: dev_errors
+    name: Dev V4 Bus Errors
+    update_interval: never
+    accuracy_decimals: 0
+  - platform: template
+    id: dev_gaps
+    name: Dev V4 Tracking Gaps
+    update_interval: never
+    accuracy_decimals: 0
+  - platform: template
+    id: dev_rejected
+    name: Dev V4 Rejected Samples
+    update_interval: never
+    accuracy_decimals: 0
+  - platform: template
+    id: dev_rssi
+    name: Dev V4 Signal Strength
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "dBm"
+  - platform: template
+    id: dev_battery
+    device_class: voltage
+    name: Dev V4 Battery Voltage
+    update_interval: never
+    accuracy_decimals: 3
+    unit_of_measurement: "V"
+  - platform: template
+    id: dev_total
+    device_class: water
+    state_class: total_increasing
+    name: Dev V4 Water Meter Total
+    update_interval: never
+    accuracy_decimals: 3
+    unit_of_measurement: "ft³"
+  - platform: template
+    id: dev_factor
+    name: Dev V4 Cubic Feet Per Cycle
+    update_interval: never
+    accuracy_decimals: 8
+    unit_of_measurement: "ft³"
+  - platform: template
+    id: dev_reading
+    name: Dev V4 Reading Status Code
+    update_interval: never
+    accuracy_decimals: 0
+  - platform: template
+    id: main_seq
+    name: Main V3 Report Sequence
+    update_interval: never
+    accuracy_decimals: 0
+  - platform: packet_transport
+    provider: water-meter-sensor
+    remote_id: td
+    id: v3_die_temperature
+    name: V3 ESP32 Die Temperature
+    internal: false
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+  - platform: template
+    id: v4_die_temperature
+    name: V4 ESP32 Die Temperature
+    update_interval: never
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+  - platform: packet_transport
+    provider: water-meter-sensor
+    remote_id: tc
+    id: v3_temperature
+    name: V3 Magnetometer Temperature
+    internal: false
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+  - platform: template
+    id: v4_temperature
+    name: V4 Magnetometer Temperature
+    update_interval: never
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
   # Signal quality of the last packet from the sensor (set in on_packet).
   - platform: template
     id: sensor_rssi
@@ -418,6 +590,22 @@ text:
             ESP_LOGW("meter_reading", "Invalid reading: use 0 to 10000000 with up to three decimal places");
           }
 button:
+  - platform: template
+    name: Relearn V3 Magnetic Field
+    on_press:
+      - lambda: |-
+          if (reading_pending(id(reading_request_id), id(reading_ack).state, id(reading_request_ms), millis()) ||
+              v3_reference.pending(millis())) return;
+          id(reading_request_ms) = 0;
+          v3_reference.queue(H2O_REPLY_RELEARN, millis(), id(reading_request_id), id(reading_ack).state);
+  - platform: template
+    name: Align V3 Total to V4
+    on_press:
+      - lambda: |-
+          if (reading_pending(id(reading_request_id), id(reading_ack).state, id(reading_request_ms), millis()) ||
+              v3_reference.pending(millis())) return;
+          id(reading_request_ms) = 0;
+          v3_reference.queue(H2O_REPLY_ALIGN, millis(), id(reading_request_id), id(reading_ack).state);
   # Send the reading above to the sensor; see water_calibration.h.
   - platform: template
     name: Apply Mechanical Meter Reading
@@ -444,6 +632,7 @@ script:
   - id: queue_meter_reading
     then:
       - lambda: |-
+          if (v3_reference.pending(millis())) return;
           uint32_t whole = 0, thousandths = 0;
           if (!parse_meter_reading(id(meter_reading_input).state, whole, thousandths)) {
             ESP_LOGW("meter_reading", "Not sent: enter a reading from 0 to 10000000 with up to three decimal places");
@@ -485,6 +674,12 @@ binary_sensor:
     device_class: connectivity
     lambda: return id(has_sensor_seen) && uint32_t(millis() - id(last_sensor_seen)) < 300000;
 text_sensor:
+  - platform: template
+    name: V3 Reference Command
+    update_interval: 3s
+    lambda: |-
+      v3_reference.pending(millis());
+      return {v3_reference.status};
   - platform: template
     name: Base Firmware Version
     entity_category: diagnostic

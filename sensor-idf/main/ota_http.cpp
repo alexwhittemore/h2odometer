@@ -37,7 +37,7 @@ static void build_expected_auth(void) {
     s_expected_auth[0] = '\0';
 }
 
-static bool authorized(httpd_req_t *req) {
+bool ota_http_authorized(httpd_req_t *req) {
   char hdr[160];
   if (httpd_req_get_hdr_value_str(req, "Authorization", hdr, sizeof hdr) != ESP_OK) return false;
   return s_expected_auth[0] && std::strcmp(hdr, s_expected_auth) == 0;
@@ -58,12 +58,16 @@ static esp_err_t root_get(httpd_req_t *req) {
   if (a) std::snprintf(ip, sizeof ip, "%u.%u.%u.%u", (unsigned)(a >> 24), (unsigned)(a >> 16 & 255),
                        (unsigned)(a >> 8 & 255), (unsigned)(a & 255));
   else std::snprintf(ip, sizeof ip, "192.168.4.1");  // SoftAP fallback address
-  char body[640];
-  const int n = std::snprintf(
+  char body[896];
+  std::snprintf(
       body, sizeof body,
       "<!doctype html><meta name=viewport content=\"width=device-width,initial-scale=1\">"
       "<title>H2ODometer sensor</title>"
       "<h2>H2ODometer sensor &mdash; development mode</h2>"
+#ifdef H2O_HOSTNAME
+      "<p>" H2O_HOSTNAME " &middot; LIS2MDL &middot; <a href='/field.csv'>XYZ capture</a>"
+      " &middot; <a href='/tracker'>Test counter</a></p>"
+#endif
       "<p>Firmware: <b>%s</b><br>Built: %s %s<br>Running slot: %s<br>Free heap: %u B</p>"
       "<h3>Over-the-air update</h3>"
       "<p>POST a firmware image to <code>/update</code> (Basic auth):</p>"
@@ -72,12 +76,12 @@ static esp_err_t root_get(httpd_req_t *req) {
       app->version, app->date, app->time, running ? running->label : "?",
       (unsigned)esp_get_free_heap_size(), OTA_HTTP_USER, ip);
   httpd_resp_set_type(req, "text/html");
-  httpd_resp_send(req, body, n);
+  httpd_resp_send(req, body, HTTPD_RESP_USE_STRLEN);
   return ESP_OK;
 }
 
 static esp_err_t update_post(httpd_req_t *req) {
-  if (!authorized(req)) return require_auth(req);
+  if (!ota_http_authorized(req)) return require_auth(req);
 
   const esp_partition_t *part = esp_ota_get_next_update_partition(NULL);
   if (!part) {
@@ -85,6 +89,9 @@ static esp_err_t update_post(httpd_req_t *req) {
     httpd_resp_sendstr(req, "no OTA partition\n");
     return ESP_OK;
   }
+  if (!req->content_len || req->content_len > part->size)
+    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid firmware size");
+  dev_ota_activity();
   ESP_LOGW(TAG, "OTA start -> %s (%d bytes)", part->label, req->content_len);
 
   esp_ota_handle_t handle = 0;
@@ -100,7 +107,6 @@ static esp_err_t update_post(httpd_req_t *req) {
   while (remaining > 0) {
     const int want = remaining < (int)sizeof buf ? remaining : (int)sizeof buf;
     const int r = httpd_req_recv(req, buf, want);
-    if (r == HTTPD_SOCK_ERR_TIMEOUT) continue;
     if (r <= 0) {
       ok = false;
       break;

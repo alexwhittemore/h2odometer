@@ -11,6 +11,10 @@
 // spacing is ULP_TARGET_PERIOD_US (see ulp_runtime.h).
 
 #define MMC_REG_XOUT0 0x00
+#define MMC_REG_TOUT 0x07
+#define MMC_REG_STATUS 0x08
+#define MMC_CTRL0_TM_T 0x02
+#define MMC_STATUS_T_DONE 0x02
 #define MMC_REG_CTRL0 0x09
 #define MMC_REG_CTRL1 0x0A
 #define MMC_CTRL0_TM_M 0x01
@@ -39,6 +43,26 @@
 // deadbands deltas <157, so a bump cannot accumulate here; only real rotation
 // trips it. Tunable on the meter: lower = react sooner, higher = more margin.
 #define ULP_WAKE_TURNS_Q16 32768
+
+// Keep the ULP the only RTC-I2C bus owner. Finish the temperature
+// transaction between reading XYZ and starting the next magnetic conversion.
+static uint32_t read_temperature(void) {
+  uint8_t command = MMC_CTRL0_TM_T;
+  ulp_riscv_i2c_master_set_slave_reg_addr(MMC_REG_CTRL0);
+  if (ulp_riscv_i2c_master_write_to_device(&command, 1)) return MMC_TEMP_FAILED;
+  for (unsigned i = 0; i < 10; ++i) {
+    uint8_t value = 0;
+    ulp_riscv_delay_cycles(500 * ULP_RISCV_CYCLES_PER_US);
+    ulp_riscv_i2c_master_set_slave_reg_addr(MMC_REG_STATUS);
+    if (ulp_riscv_i2c_master_read_from_device(&value, 1)) break;
+    if (value & MMC_STATUS_T_DONE) {
+      ulp_riscv_i2c_master_set_slave_reg_addr(MMC_REG_TOUT);
+      if (ulp_riscv_i2c_master_read_from_device(&value, 1)) break;
+      return value;
+    }
+  }
+  return MMC_TEMP_FAILED;
+}
 
 volatile UlpCounterState counter;
 volatile uint32_t counter_busy;
@@ -81,6 +105,9 @@ int main(void) {
     error = ulp_riscv_i2c_master_read_from_device(data, 7);
     have_sample = 1;
   }
+
+  if (counter.temperature == MMC_TEMP_REQUEST)
+    counter.temperature = error ? MMC_TEMP_FAILED : read_temperature();
 
   // Start the next conversion on active wakes so it completes during the sleep.
   if (active && bandwidth_configured && !error) {

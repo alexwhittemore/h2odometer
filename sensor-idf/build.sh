@@ -19,10 +19,17 @@ build_root=${H2O_IDF_BUILD_ROOT:-/tmp/h2o-idf-build}       # space-free mirror
 
 mkdir -p "$build_root"
 
-if [ "${H2O_SENSOR:-mmc5983ma}" != mmc5983ma ]; then
-  echo 'Unsupported H2O_SENSOR; expected mmc5983ma' >&2
-  exit 1
-fi
+case ${POWER_TEST:-0} in
+  0) set -- -DH2O_POWER_TEST=OFF "$@" ;;
+  1) set -- -DH2O_POWER_TEST=ON "$@" ;;
+  *) echo 'Expected POWER_TEST=0 or 1' >&2; exit 1 ;;
+esac
+
+case ${H2O_SENSOR:-mmc5983ma} in
+  mmc5983ma) set -- -DH2O_LIS2MDL=OFF "$@" ;;
+  lis2mdl) set -- -DH2O_LIS2MDL=ON "$@" ;;
+  *) echo 'Expected H2O_SENSOR=mmc5983ma or lis2mdl' >&2; exit 1 ;;
+esac
 
 # Development mode needs the Wi-Fi/OTA credentials. Keep them in exactly one
 # place -- the existing esphome/secrets.yaml -- by generating the gitignored
@@ -55,6 +62,26 @@ rsync -a --delete "$proj_dir/esphome/" "$build_root/esphome/"
 rsync -a --delete --exclude 'build/' --exclude 'sdkconfig' "$sensor_dir/" "$build_root/sensor-idf/"
 
 cd "$build_root/sensor-idf"
+# Deep-sleep wakes reuse the image the bootloader validated on the last full
+# boot instead of hashing the whole app again (257 -> 85 ms wake-to-TX on the
+# V4, analysis/V4_WAKE.md). Power-on, reset and OTA boots still validate.
+# The app setting also reserves the bootloader's RTC retain memory, so it must
+# match the installed second-stage bootloader: the bench V4 got the matching
+# bootloader over OTA on 2026-12-17 and is the default for LIS2MDL builds.
+# H2O_FAST_WAKE=0 builds for a V4 still on the original bootloader.
+case ${H2O_FAST_WAKE:-default}:${H2O_SENSOR:-mmc5983ma} in
+  1:lis2mdl|default:lis2mdl) skip_validation=y ;;
+  0:*|default:*) skip_validation=n ;;
+  *) echo 'H2O_FAST_WAKE=1 requires H2O_SENSOR=lis2mdl' >&2; exit 1 ;;
+esac
+printf '\nCONFIG_BOOTLOADER_SKIP_VALIDATE_IN_DEEP_SLEEP=%s\n' "$skip_validation" >>sdkconfig.defaults
+# Cached mirrors retain prior choices over defaults. Refresh only the
+# options owned by this build profile, including the old INFO default.
+if [ -f sdkconfig ]; then
+  sed -E '/^(# )?CONFIG_(LOG_DEFAULT_LEVEL|LOG_MAXIMUM_LEVEL|LOG_MAXIMUM_EQUALS_DEFAULT|BOOTLOADER_SKIP_VALIDATE_IN_DEEP_SLEEP)(_|=| )/d' \
+      sdkconfig >sdkconfig.profile
+  mv sdkconfig.profile sdkconfig
+fi
 . ./idf-env.sh
 idf "$@"
 rc=$?

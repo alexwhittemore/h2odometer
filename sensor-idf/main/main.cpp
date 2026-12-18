@@ -18,9 +18,8 @@
 // stops deep-sleeping, brings up Wi-Fi (STA, or a "WaterSensor" SoftAP if the
 // network is out of range), shows the firmware/field/battery/IP on the OLED and
 // serves a web page + native OTA upload, reporting every 10 s until the base
-// turns the request off or a 30-minute idle timeout fires. Only manual magnetic
-// calibration capture remains unported; the sensor still calibrates itself
-// automatically from the first flow (the ULP's LEARNING mode).
+// turns the request off or a 30-minute idle timeout fires. A numbered relearn request starts
+// the same ULP learning path used on first installation.
 
 #include <cmath>
 #include <cstring>
@@ -29,6 +28,7 @@
 #include "esp_adc/adc_cali.h"
 #include "esp_adc/adc_cali_scheme.h"
 #include "esp_adc/adc_oneshot.h"
+#include "die_temperature.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
 #include "esp_sleep.h"
@@ -38,6 +38,7 @@
 #include "nvs_flash.h"
 
 #include "ulp_common.h"
+#include "soc/rtc_cntl_reg.h"
 #include "ulp_riscv.h"
 #include "ulp_riscv_i2c.h"
 
@@ -67,7 +68,7 @@ static const char *TAG = "h2o";
 // ---------------------------------------------------------------------------
 #define SENSOR_ID 0x0001u
 #ifndef FW_VERSION
-#define FW_VERSION "0.5.0"  // ESP-IDF sensor line
+#define FW_VERSION "0.5.4"  // ESP-IDF sensor line
 #endif
 #ifndef FW_COMMIT
 #define FW_COMMIT "unknown"  // TODO: inject the git short hash at build time
@@ -105,6 +106,21 @@ bool ulp_ready = false;
 
 // Report sequence number; wraps. Survives deep sleep.
 RTC_DATA_ATTR static uint16_t s_seq;
+#ifdef H2O_POWER_TEST
+// One OTA-only bench pass. A reset outside timer sleep exits to the original slot.
+RTC_DATA_ATTR static unsigned bench_step;
+static constexpr unsigned MISS_START = 4, IDLE_START = 7, DEV_START = 10;
+static void finish_bench() {
+  if (esp_ota_check_rollback_is_possible()) {
+    ESP_ERROR_CHECK(esp_ota_mark_app_invalid_rollback_and_reboot());
+  }
+  // A serial-installed app0 may lack an OTA selection record. The other
+  // slot in this two-slot layout still holds the original, verified on set.
+  const auto *original = esp_ota_get_next_update_partition(nullptr);
+  ESP_ERROR_CHECK(esp_ota_set_boot_partition(original));
+  esp_restart();
+}
+#endif
 // Set when a mechanical reading was just applied, so the next sleep uses the
 // short cadence and the acknowledgement reaches the base promptly.
 static bool s_applied_reading = false;
@@ -126,6 +142,7 @@ static inline uint32_t now_ms() { return (uint32_t)(esp_timer_get_time() / 1000)
 // dev_hooks.h: the HTTP/OTA server calls these back into the firmware.
 extern "C" void dev_ota_activity(void) { s_dev_last_activity = now_ms(); }
 extern "C" void dev_ota_before_reboot(void) {
+  if (ulp_ready) ulp_pause_counter();
   UlpCounterSnapshot s{};
   if (ulp_ready && ulp_sync_meter(s) && ulp_checkpoint_write())
     ESP_LOGI(TAG, "Checkpoint saved before OTA reboot");
@@ -179,6 +196,13 @@ static void cold_boot_init() {
   retained_meter.report_latency_us = DEFAULT_REPORT_LATENCY_US;
   battery_filter.reset();
 
+  // Software resets can leave the previous ULP running from RTC memory.
+  // Quiesce it before replacing the program and reconfiguring its bus.
+  ulp_riscv_timer_stop();
+  vTaskDelay(pdMS_TO_TICKS(20));
+  ulp_riscv_reset();
+  esp_rom_delay_us(30);
+  REG_CLR_BIT(RTC_CNTL_COCPU_DISABLE_REG, RTC_CNTL_DISABLE_RTC_CPU);
   ulp_riscv_i2c_cfg_t cfg = ULP_RISCV_I2C_DEFAULT_CONFIG();
   cfg.i2c_pin_cfg.sda_io_num = PIN_ULP_SDA;
   cfg.i2c_pin_cfg.scl_io_num = PIN_ULP_SCL;
@@ -188,6 +212,11 @@ static void cold_boot_init() {
   }
   ulp_riscv_i2c_master_set_slave_addr(MMC_I2C_ADDR);
   if (!ulp_load_and_run()) return;
+  vTaskDelay(pdMS_TO_TICKS(150));
+  if (ulp_meter_state().successes < 3) {
+    ESP_LOGE(TAG, "No usable samples after ULP startup");
+    return;
+  }
   ulp_ready = true;
   ulp_rate_reset(0);
   if (meter.cal.valid) {
@@ -258,6 +287,9 @@ static float read_battery_volts() {
 // Persisting calibration (mirrors the ESPHome save_calibration script)
 // ---------------------------------------------------------------------------
 static void persist_calibration() {
+#ifdef H2O_POWER_TEST
+  return;
+#endif
   if (!ulp_checkpoint_write()) ESP_LOGE(TAG, "Calibration checkpoint failed");
   ulp_save_retained_meter();
 }
@@ -327,7 +359,10 @@ static uint16_t build_report(H2oReport *r, const UlpCounterSnapshot &sample, boo
   // EXT_DEV: the Wi-Fi address while on Wi-Fi in development mode, and the id of
   // a development request that ended by timing out (so the base clears its
   // switch). Sent while in a session or while a timed-out id is still pending.
-  uint16_t mask = H2O_X_DIAG | H2O_X_FW | H2O_X_CAL;
+  uint16_t mask = H2O_X_DIAG | H2O_X_FW | H2O_X_CAL | H2O_X_TEMP;
+  r->die_x10 = die_temperature_x10();
+  const float mag_c = ulp_ready ? mmc_temperature_c() : NAN;
+  r->temperature_x10 = std::isfinite(mag_c) ? int16_t(lroundf(mag_c * 10)) : INT16_MIN;
   if (s_dev_active || development_timed_out_rtc) {
     r->ip = (s_dev_active && s_dev_wifi) ? s_dev_ip : 0;
     r->dev_timeout_id = (uint16_t)development_timed_out_rtc;
@@ -341,16 +376,56 @@ static uint16_t build_report(H2oReport *r, const UlpCounterSnapshot &sample, boo
 // commands that need peripherals not ported yet. The development request
 // (reply.dev_req_id) is acted on by the caller via s_last_reply_dev, not here.
 // ---------------------------------------------------------------------------
-static void handle_reply(const H2oReply &reply) {
+static void service_calibration(const UlpCounterSnapshot &sample) {
+  switch (ulp_auto_recal_service(sample)) {
+    case AUTO_RECAL_DISTURBED:
+      ESP_LOGW(TAG, "Magnetic field left the calibrated loop: sensor disturbed; counting paused");
+      calibration_status_rtc = 3;
+      persist_calibration();
+      break;
+    case AUTO_RECAL_SETTLED:
+      ESP_LOGI(TAG, "Field settled; waiting for water to relearn");
+      if (calibration_status_rtc == 3) calibration_status_rtc = 4;
+      break;
+    case AUTO_RECAL_NEW:
+      ESP_LOGI(TAG, "Relearned magnetic calibration: axes %d/%d", meter.cal.axis_a, meter.cal.axis_b);
+      calibration_status_rtc = 5;
+      persist_calibration();
+      break;
+    case AUTO_RECAL_KEPT:
+      ESP_LOGI(TAG, "Disturbance over; previous magnetic calibration still fits");
+      calibration_status_rtc = 6;
+      persist_calibration();
+      break;
+    default:
+      break;
+  }
+}
+
+[[maybe_unused]] static void handle_reply(const H2oReply &reply) {
   if (reply.flags & H2O_REPLY_CALIBRATE)
     ESP_LOGW(TAG, "manual calibration capture requested but not ported (auto-cal runs from flow)");
 
   if (reply.reading_req_id < 1 || reply.reading_req_id == (uint16_t)water.last_request) return;
 
   UlpCounterSnapshot s{};
-  if (!ulp_ready || !ulp_sync_meter(s)) {
+  if (!ulp_ready || !ulp_sync_meter(s) || !s.successes) {
     ESP_LOGW(TAG, "reading %u deferred: ULP busy", reply.reading_req_id);
     return;  // the base resends; applied next wake
+  }
+  if (reply.flags & H2O_REPLY_RELEARN) {
+    if (reply.sensor_id != SENSOR_ID || reply.flags != H2O_REPLY_RELEARN) return;
+    if (!ulp_learning()) {
+      if (!ulp_start_learning()) return;  // disables the old axis pair
+      water.sensor_moved(meter.signed_cycles);
+      meter.cal.valid = false;
+      report_cycles_last = report_cycles_previous = NAN;
+    }
+    calibration_status_rtc = 4;
+    water.last_request = reply.reading_req_id;
+    s_applied_reading = true;
+    persist_calibration();
+    return;
   }
   const bool reading_valid = reply.reading_whole >= 0 && reply.reading_whole <= 10000000 && reply.reading_thou <= 999;
   const double reading = (double)reply.reading_whole + (double)reply.reading_thou / 1000.0;
@@ -360,7 +435,15 @@ static void handle_reply(const H2oReply &reply) {
   const double cycle = s.mode == ULP_AC_LEARNING
                            ? retained_meter.origin + (double)s.learn_start_q16 / 65536.0
                            : meter.signed_cycles;
-  if (!meter.cal.valid || !reading_valid)
+  if (reply.flags & H2O_REPLY_ALIGN) {
+    if (reply.sensor_id != SENSOR_ID || reply.flags != H2O_REPLY_ALIGN ||
+        !meter.cal.valid || ulp_learning() || !reading_valid || !report_still() ||
+        flowing || std::fabs(cycle - report_cycles_last) >= FLOW_DEADBAND_CYCLES) return;
+    // A peer reference sets an anchor only. Never fit a new volume factor
+    // to the interval that contained the faulty magnetic calibration.
+    water.count_gap();
+    water.apply_reading(reading, cycle, false);
+  } else if (!meter.cal.valid || !reading_valid)
     water.status = WaterCalibration::INVALID;
   else
     water.apply_reading(reading, cycle, flowing);
@@ -404,6 +487,12 @@ static void confirm_image_if_pending(void) {
 // wakes only). Used by both the one-shot wake and the development loop.
 // ---------------------------------------------------------------------------
 static void report_once(const UlpCounterSnapshot &sample, bool have_sample, bool note_latency, bool timer_wake) {
+  if (ulp_ready) {
+    ulp_meter_state().temperature = MMC_TEMP_REQUEST;
+    const int64_t deadline = esp_timer_get_time() + 30000;
+    while (ulp_meter_state().temperature == MMC_TEMP_REQUEST && esp_timer_get_time() < deadline)
+      vTaskDelay(1);
+  }
   H2oReport r;
   const uint16_t mask = build_report(&r, sample, have_sample);
   uint8_t frame[160];
@@ -428,8 +517,10 @@ static void report_once(const UlpCounterSnapshot &sample, bool have_sample, bool
                reply.dev_req_id, reply.flags, rssi, snr);
       s_last_reply_valid = true;
       s_last_reply_dev = reply.dev_req_id;
-      confirm_image_if_pending();
+      if (have_sample) confirm_image_if_pending();
+#ifndef H2O_POWER_TEST
       handle_reply(reply);
+#endif
     }
   }
 }
@@ -470,6 +561,9 @@ static void run_development_mode(uint16_t req_id) {
   wifi_dev_start();
   httpd_handle_t server = ota_http_start();
 
+#ifdef H2O_POWER_TEST
+  const uint32_t bench_start = now_ms();
+#endif
   uint32_t last_report = 0, last_screen = 0, last_sync = 0;
   float vbat = battery_filter.reported;
   bool ended_off = false;
@@ -481,12 +575,15 @@ static void run_development_mode(uint16_t req_id) {
 
     // Keep the meter counting and serviced (the ULP runs regardless; this
     // mirrors new samples into the rate estimate and services recalibration).
+#ifdef H2O_POWER_TEST
+    if (now - bench_start >= 50000) break;
+#endif
     if (now - last_sync >= 1000) {
       last_sync = now;
       UlpCounterSnapshot s{};
       if (ulp_ready && ulp_sync_meter(s) && s.successes) {
         ulp_rate_update(s);
-        ulp_auto_recal_service(s);
+        service_calibration(s);
       }
       vbat = read_battery_volts();
       battery_filter.add(vbat);
@@ -499,6 +596,7 @@ static void run_development_mode(uint16_t req_id) {
       if (hs) note_report_cycles(meter.signed_cycles);  // flow rate between reports
       report_once(s, hs, /*note_latency=*/false, /*timer_wake=*/false);
       if (s_last_reply_valid) {
+#ifndef H2O_POWER_TEST
         if (s_last_reply_dev == 0) {  // base switch turned off
           ESP_LOGI(TAG, "development request cleared by base; ending");
           ended_off = true;
@@ -508,6 +606,7 @@ static void run_development_mode(uint16_t req_id) {
           development_served_rtc = s_last_reply_dev;
           s_dev_last_activity = now;
         }
+#endif
       }
     }
 
@@ -556,6 +655,9 @@ extern "C" void app_main(void) {
   // (e.g. first boot after the OTA-layout change).
   esp_err_t nvs_err = nvs_flash_init();
   if (nvs_err == ESP_ERR_NVS_NO_FREE_PAGES || nvs_err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+#ifdef H2O_POWER_TEST
+    finish_bench();
+#endif
     nvs_flash_erase();
     nvs_flash_init();
   }
@@ -578,6 +680,16 @@ extern "C" void app_main(void) {
                       retained_meter.signature == ULP_METER_SIGNATURE;
   const bool timer_wake = resume && wake_cause == ESP_SLEEP_WAKEUP_TIMER;
 
+#ifdef H2O_POWER_TEST
+  if (!timer_wake) {
+    if (!s_pending_verify) {
+      finish_bench();
+    }
+    bench_step = 0;
+  }
+  const unsigned step = bench_step++;
+  const bool gated = step >= IDLE_START && step < DEV_START;
+#endif
   if (resume) {
     ulp_restore_retained_meter();
     ulp_ready = true;
@@ -592,29 +704,7 @@ extern "C" void app_main(void) {
   const bool have_sample = ulp_ready && ulp_sync_meter(sample) && sample.successes;
   if (have_sample) {
     ulp_rate_update(sample);
-    switch (ulp_auto_recal_service(sample)) {
-      case AUTO_RECAL_DISTURBED:
-        ESP_LOGW(TAG, "Magnetic field left the calibrated loop: sensor disturbed; counting paused");
-        calibration_status_rtc = 3;
-        persist_calibration();
-        break;
-      case AUTO_RECAL_SETTLED:
-        ESP_LOGI(TAG, "Field settled; waiting for water to relearn");
-        if (calibration_status_rtc == 3) calibration_status_rtc = 4;
-        break;
-      case AUTO_RECAL_NEW:
-        ESP_LOGI(TAG, "Relearned magnetic calibration: axes %d/%d", meter.cal.axis_a, meter.cal.axis_b);
-        calibration_status_rtc = 5;
-        persist_calibration();
-        break;
-      case AUTO_RECAL_KEPT:
-        ESP_LOGI(TAG, "Disturbance over; previous magnetic calibration still fits");
-        calibration_status_rtc = 6;
-        persist_calibration();
-        break;
-      default:
-        break;
-    }
+    service_calibration(sample);
     note_report_cycles(meter.signed_cycles);
   }
 
@@ -630,6 +720,15 @@ extern "C" void app_main(void) {
 
   // --- Build and transmit the report, then listen for the base's reply ---
   sx1262_config_t radio = sx1262_default_config();
+#ifdef H2O_POWER_TEST
+  if (!ulp_ready) finish_bench();
+  ulp_meter_state().force_rate = gated ? 2 : 1;
+  // Use a different sync word for both TX and RX to exercise real RX timeouts.
+  if (step >= MISS_START && step < IDLE_START) {
+    radio.sync_word_msb = 0x34;
+    radio.sync_word_lsb = 0x44;
+  }
+#endif
   const bool radio_ok = sx1262_begin(&radio);
   if (!radio_ok) {
     ESP_LOGE(TAG, "radio init failed; will retry next wake");
@@ -645,13 +744,21 @@ extern "C" void app_main(void) {
     // If the base is asking for development mode (a new numbered request), stay
     // awake and serve it (Wi-Fi + web/OTA + OLED) instead of sleeping; the call
     // returns only when the session ends.
+#ifdef H2O_POWER_TEST
+    if (step >= DEV_START) {
+      run_development_mode(1);
+      finish_bench();
+    }
+#else
     if (s_last_reply_valid && development_wanted((float)s_last_reply_dev, development_served_rtc))
       run_development_mode(s_last_reply_dev);
+#endif
   }
 
   // --- Choose the next cadence, arm wake-on-flow, checkpoint, sleep ---
   if (ulp_ready && ulp_sync_meter(sample)) {
     ulp_rate_update(sample);
+#ifndef H2O_POWER_TEST
     // ~5 minutes of samples at 100 Hz between periodic count checkpoints.
     if ((uint32_t)(sample.attempts - retained_meter.last_checkpoint_attempts) >= 30000) {
       if (ulp_checkpoint_write()) {
@@ -661,6 +768,7 @@ extern "C" void app_main(void) {
         ESP_LOGE(TAG, "Count checkpoint failed");
       }
     }
+#endif
   }
 
   // Use the long idle period only when locked on a valid calibration and
@@ -668,8 +776,12 @@ extern "C" void app_main(void) {
   // other state -- flowing, uncalibrated, (re)learning, or just after applying a
   // reading (so its acknowledgement reaches the base quickly) -- stay on the
   // short period. The ULP counts through the sleep either way.
+#ifdef H2O_POWER_TEST
+  const bool idle_lock = gated;
+#else
   const bool idle_lock =
       report_still() && meter.cal.valid && !ulp_learning() && !s_applied_reading && !s_dev_just_ended;
+#endif
   const uint64_t period_us = idle_lock ? IDLE_REPORT_PERIOD_US : REPORT_PERIOD_US;
   if (ulp_ready && !ulp_set_wake_on_flow(idle_lock))
     ESP_LOGW(TAG, "wake-on-flow %s failed", idle_lock ? "arm" : "disarm");
@@ -677,7 +789,9 @@ extern "C" void app_main(void) {
 
   const uint32_t sleep_ms = ulp_next_sleep_ms(period_us);
   esp_sleep_enable_timer_wakeup((uint64_t)sleep_ms * 1000ULL);
+#ifndef H2O_POWER_TEST
   if (idle_lock) esp_sleep_enable_ulp_wakeup();
+#endif
 
   // Cold-sleep the radio (~0.6 uA) so its TCXO does not run through deep sleep.
   sx1262_sleep_cold();

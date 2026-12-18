@@ -6,6 +6,7 @@
 // which esp_ota_ops writes to the inactive OTA slot and then reboots into.
 #pragma once
 
+#include <stdbool.h>
 #include "esp_http_server.h"
 
 #ifdef __cplusplus
@@ -14,6 +15,7 @@ extern "C" {
 
 // Start the server. Returns NULL on failure.
 httpd_handle_t ota_http_start(void);
+bool ota_http_authorized(httpd_req_t *req);
 
 // Stop the server.
 void ota_http_stop(httpd_handle_t server);

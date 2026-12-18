@@ -191,6 +191,11 @@ bool oled_init(void) {
 
 void oled_clear(void) { memset(s_fb, 0, sizeof(s_fb)); }
 
+void oled_pixel(unsigned column, unsigned row) {
+  if (column < OLED_W && row < OLED_H)
+    s_fb[(row / 8) * OLED_W + column] |= 1u << (row % 8);
+}
+
 void oled_text(uint8_t col, uint8_t page, const char *s) {
   if (page >= OLED_PAGES || !s) return;
   for (; *s && col + 5 <= OLED_W; s++) {

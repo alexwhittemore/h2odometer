@@ -352,6 +352,10 @@ packet_transport:
   sensors:
     - id: battery_volts
       broadcast_id: bv
+    - id: tx_mag_temperature
+      broadcast_id: tc
+    - id: tx_die_temperature
+      broadcast_id: td
     - id: tx_cycles
       broadcast_id: cy
     - id: tx_cal_status
@@ -430,6 +434,12 @@ binary_sensor:
               id(tx_cal_status).publish_state(calibration_status_rtc);
             }
 sensor:
+  - platform: internal_temperature
+    id: tx_die_temperature
+    update_interval: never
+  - platform: template
+    id: tx_mag_temperature
+    update_interval: never
   # Meter reading request from the base, sent until acknowledged: an id
   # (NaN when none is pending) and the reading. Processed by the
   # meter-reading interval.
@@ -926,6 +936,15 @@ script:
   - id: send_report
     mode: single
     then:
+      - lambda: |-
+          if (id(ulp_ready)) ulp_meter_state().temperature = MMC_TEMP_REQUEST;
+      - component.update: tx_die_temperature
+      - wait_until:
+          condition:
+            lambda: return !id(ulp_ready) || ulp_meter_state().temperature != MMC_TEMP_REQUEST;
+          timeout: 35ms
+      - lambda: |-
+          id(tx_mag_temperature).publish_state(id(ulp_ready) ? mmc_temperature_c() : NAN);
       - lambda: |-
           UlpCounterSnapshot sample{};
           if (id(ulp_ready) && ulp_sync_meter(sample) && sample.successes) {

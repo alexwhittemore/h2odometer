@@ -90,6 +90,9 @@ bool wifi_dev_start(void) {
   if (esp_event_loop_create_default() == ESP_ERR_INVALID_STATE) { /* already created elsewhere */
   }
   s_sta_netif = esp_netif_create_default_wifi_sta();
+#ifdef H2O_HOSTNAME
+  ESP_ERROR_CHECK(esp_netif_set_hostname(s_sta_netif, H2O_HOSTNAME));
+#endif
 
   wifi_init_config_t ic = WIFI_INIT_CONFIG_DEFAULT();
   if (esp_wifi_init(&ic) != ESP_OK) {

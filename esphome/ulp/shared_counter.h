@@ -3,7 +3,10 @@
 #include "phase_tracker.h"
 #include "auto_cal.h"
 
-// Shared RTC memory: the ULP is the sole writer while running. CPU readers
+#define MMC_TEMP_REQUEST 256u
+#define MMC_TEMP_FAILED 257u
+
+// Shared RTC memory (except the temperature mailbox): the ULP is the sole writer while running. CPU readers
 // must retry if sequence is odd or changes. Configuration is only written when
 // the ULP has stopped and its current I2C operation has completed.
 typedef struct {
@@ -31,6 +34,10 @@ typedef struct {
   // logic (the only value normal firmware ever writes), 1 = sample every wake
   // (full rate), 2 = gate to the idle divider. See ulp/meter_counter.c.
   uint32_t force_rate;
+  // Independent aligned mailbox. CPU requests once per report, ULP replaces
+  // the request with a raw T_OUT byte or a failure code after the transaction.
+  uint32_t temperature;
+
 } UlpCounterState;
 
 static inline int ulp_counter_active_valid(const UlpCounterState *s) {

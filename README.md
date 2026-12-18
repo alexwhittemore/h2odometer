@@ -2,6 +2,60 @@
 
 <h1 align="center">H2ODometer</h1>
 
+### Heltec V4 + LIS2MDL experimental counter
+
+Connect the LIS2MDL to always-on 3.3 V and GND, SDA GPIO4, SCL GPIO6 and INT GPIO3.
+Use `H2O_SENSOR=lis2mdl sensor-idf/build.sh -p /dev/cu.usbmodem1101 flash` with the current USB port.
+Specify the profile on every invocation; the default is the V3 MMC5983MA firmware.
+
+Install base 0.5.0 or later before V4 0.6.3. Normal boot leaves the OLED and Wi-Fi off. The ESP32-S3 main CPU deep-sleeps between reports while GPIO3 wakes the ULP on each data-ready signal for 100 Hz acquisition. The ULP reads XYZ using software I²C on GPIO4 and GPIO6. Its timer runs briefly while the filter settles during the transition to quiet monitoring. After about two seconds of stable field the LIS2MDL switches to 20 Hz low-power monitoring. It compares all axes against a fixed reference, with a latched 32-count (4.8 µT) threshold on GPIO3. The next check-in disables ULP wake and arms EXT1. A separate timer keeps the 115–120 second heartbeat even when the field stays constant. Threshold crossings and development requests restart acquisition. The first fraction of a turn can be lost during wake-up, particularly on fast starts. Check low flows and short draws against the mechanical meter.
+
+**Commissioning in the pit**
+
+1. Secure both sensors. Leave the existing V3 controls and water entities alone. Use only the base's `/v4` page for the LIS2MDL.
+2. Run water steadily for several turns. Wait for Learning to change to a locked axis pair. The V4 uses the same magnetic calibration and phase tracker as V3. Wait for the next report after stopping flow.
+3. With water off, enter the mechanical total in ft³ and choose **Apply to V4 only**. Wait for acknowledgment. Until then V4 has no water total. The initial factor is an estimate. Direction is learned after 20 turns. Repeat with water off after at least 1 ft³ of use to measure the factor.
+4. Download `/v4/log.csv` regularly. The base retains 64 V4 reports in RAM, each paired with the most recently received V3 values. These readings can differ in age. Compare changes between settled endpoints. A reboot clears the log. Mode 0 is quiet, 1 sampling and 2–4 development. Reading status 1 means baseline, 2 aligned, 3 calibrated and 4 flowing.
+5. V4 retains state in RTC memory and checkpoints to flash at calibration, manual readings and about every 30,000 acquired samples. A power loss can lose recent turns and interrupts the factor measurement span. Check the baseline after a restart or repositioning.
+
+Native USB disappears in deep sleep. Rotate the board or press RST to wake it; hold PRG while tapping RST for manual download mode. Attach a 915 MHz LoRa antenna before running this firmware.
+
+**Home Assistant history (base 0.5.1 and later)**
+
+Under Water Meter Base, compare changes in **Experimental Magnetic Cycles** (V3) and **Dev V4 Magnetic Cycles** (V4) between settled readings. Use **Main V3 Report Sequence** and **Dev V4 Report Sequence** to check timing even when counts stay constant. The nodes report independently. Allow both to check in after flow stops. Exclude resets, changes in axis pair and learning periods. Dev V4 Axis Pair Code uses 0 learning, 1 XY, 2 YZ and 3 XZ.
+
+**Water Meter Total**, **Water Flow Rate** and the existing controls remain V3-only. **Dev V4 Water Meter Total** stays unknown until a V4 baseline is set. Keep this experimental channel out of the water dashboard to avoid double counting. Home Assistant Recorder must include the entities for history beyond the base's rolling buffer. Check History after the first reports. The base publishes live updates and cannot replay missed history.
+
+**Relearning V3 with a V4 reference**
+
+Base 0.5.5 provides two one-shot buttons for ESP-IDF V3 0.5.4. The base checks for 0.5.3 or 0.5.4 before sending either command. The legacy capture switch does not start this procedure. Monitor **V3 Reference Command** for acknowledgment or expiry (five minutes). These controls change V3 only. Keep development mode off and avoid concurrent manual readings.
+
+1. With both sensors mounted and the water off, press **Relearn V3 Magnetic Field** once. Wait for acknowledgment and **Waiting for water to flow**. V3 discards its previous magnetic fit and holds its water total while learning. A command timeout does not cancel learning once acknowledged.
+2. Run a steady draw of about a gallon. Watch **Magnetic Calibration Status** for a new lock. Allow at least 20 turns for direction detection. Stop flow and wait for both nodes to report low power.
+3. Verify that V4 has a trustworthy baseline. Press **Align V3 Total to V4** once. Keep water off until acknowledgment. The base waits for a new quiet V4 report, then a quiet V3 report. It copies the LoRa total in thousandths of a cubic foot, avoiding rounding in Home Assistant. V3 starts a new baseline and retains its existing volume per turn. A correction can appear as usage in Home Assistant statistics.
+4. Compare subsequent changes in magnetic cycles between quiet endpoints. A matching starting total alone does not establish accuracy. Check against the mechanical meter before relying on either node.
+
+**Remote development:** Install the dual-sensor base first. Its water totals and production controls remain assigned to V3 ID 1. V4 temperatures have separate entities. Open `http://<base-IP>/v4` for the test node (ID 0x7584). V4 reports use distinct frame types and cannot supply a production water total. The base shows the last report, not a live stream; wait for a fresh report before interpreting the values. Both nodes share the radio, so overlapping transmissions can delay a check-in.
+
+Use **Start Wi-Fi OTA** to request a 30-minute session, or **Stop Wi-Fi** to close one. The V4 checks for a reply every 10–12 seconds while awake and roughly every two minutes asleep. Requests expire after five minutes. Acknowledgment means the V4 processed the request; check the reported mode and IP for actual connectivity. Stop allows at least 25 seconds after upload activity. If the node reports fallback AP, wait 25 seconds and request Start again to retry home Wi-Fi. Commands use CRC and addressing, not radio authentication. Keep the base on a trusted LAN.
+
+**Wi-Fi OTA:** Request Start Wi-Fi OTA on the base’s V4 page. Reset alone leaves Wi-Fi off. The node requests the DHCP hostname `water-sensor-v4` and shows its IP above the plot. Magnetic wakes alone do not start Wi-Fi. If joining fails, connect to the WaterSensor access point and use 192.168.4.1. Visit the displayed address for firmware and slot information. Use only on a trusted network (HTTP Basic authentication is not encrypted).
+
+**Capture:** Run `python3 sensor-idf/record_field.py <displayed-IP> field.csv --seconds 300` after building with the matching credentials. The authenticated `/field.csv?from=0` endpoint returns up to 4096 recent samples from RAM. Capture starts with the development session and does not extend it. Boot milliseconds are estimated at 10 ms spacing for buffered samples. Sequence gaps indicate lost buffered rows; check timestamp spacing for sampling stalls. Multiply raw values by 0.15 to get µT.
+
+**Diagnostics** — Open `/tracker` with the OTA credentials for a snapshot of calibration, turns, errors and radio counts. The OLED plots peak-to-peak field spans only during development. The older `sensor-idf/replay_lis2mdl.cpp` simulates the previous tracker. Use `esphome/tests/lis_meter_test.cpp` for the current counting path.
+
+The pit V4 uses the fast-wake bootloader installed December 17. The LIS2MDL build reserves its RTC memory by default. Power-on, reset and OTA still validate the firmware. Deep-sleep wake skips that integrity check, so corruption could go undetected until a full boot. For a board with the original bootloader, prefix the build command with `H2O_FAST_WAKE=0`. App OTA does not change the bootloader. Keep `POWER_TEST` unset for installation.
+
+Build and upload the LIS2MDL app, entering `sensor_ota_password` from your local ESPHome secrets when prompted:
+
+```sh
+H2O_SENSOR=lis2mdl sensor-idf/build.sh build &&
+curl --fail-with-body -u admin --data-binary @/tmp/h2o-idf-build/sensor-idf/build/h2o_sensor.bin http://<displayed-IP>/update
+```
+
+Replace `<displayed-IP>` before running. Upload activity extends the window. The new image requires working acquisition and a base reply to accept OTA. Keep the base reachable during the update.
+
 > [!NOTE]
 > This project is under heavy active development! It mostly works as-is, but it's not bug-free, I'm actively working on alternative hardware, and it's missing features on the roadmap. The documentation requires cleanup and build instructions, coming soon!
 
@@ -19,10 +73,26 @@ H2ODometer is a battery-powered LoRa reader for mechanical water meters, similar
 - **Base station:** a Heltec Wireless Stick V1 (ESP32, SX1276, 64×32 OLED).
   - It receives the sensor's reports and exposes them to Home Assistant through the native ESPHome API. It transmits only in reply to a report, since it can't receive while transmitting.
   - Its web page takes mechanical meter readings, which keep the total and the volume calibration up to date, and controls magnetic calibration and the sensor's development mode.
-- **Link:** ESPHome `packet_transport` over LoRa at SF8, 500 kHz bandwidth, encrypted with a shared key. Both radios are set to 915 MHz; change the frequency to suit your region.
+- **Link** — All nodes use LoRa at SF8 and 500 kHz bandwidth. The ESP-IDF nodes use separate compact frames with CRC and no authentication. The older ESPHome node uses encrypted `packet_transport`. The default frequency is 915 MHz. Check local spectrum rules.
 - **Development mode:** turned on from the base. The sensor stays awake, shows diagnostics on its OLED and joins Wi-Fi for wireless firmware updates.
   - If it can't join the configured network within about 10 seconds, it opens a hotspot called `WaterSensor`, password `devpass1`. Its web page is at http://192.168.4.1, user `admin` with the same password.
   - Use this only on a trusted network: the web page and the base's page are not encrypted.
+
+## Node temperatures in Home Assistant
+
+Update the base first (ESPHome 0.4.10 or later), then the sensor (ESP-IDF V3 0.5.1, ESP-IDF V4 0.5.2 or legacy ESPHome V3 0.4.10 or later). The updated base accepts older reports. Earlier V4 base firmware expects a shorter frame and will ignore the new V4 report.
+
+The Water Meter Base exposes four temperature measurements through its ESPHome API. Look for **V3 Magnetometer Temperature** (MMC5983MA), **V3 ESP32 Die Temperature**, **V4 Magnetometer Temperature** (LIS2MDL) and **V4 ESP32 Die Temperature**. The V4 status page also shows both V4 readings. Values arrive in °C with normal LoRa reports. A missing reading appears as unknown. Check link freshness before relying on the last reported value.
+
+The magnetometer measures its own package temperature. The ESP32 measures its die and can warm up during Wi-Fi sessions. Enclosure heat, sunlight and sensor placement affect both readings. Neither is a calibrated water or outdoor air thermometer. The V3 requests one temperature conversion per report through the ULP, while V4 reads the LIS2MDL temperature registers. The V3 bench estimates predate this telemetry change. The 0.6.0 V4 run includes both temperature fields.
+
+## V4 battery life
+
+The [0.6.3 acquisition test](analysis/PPK_BENCH.md#v4-063-acquisition-only-comparison) measured 1.537 mA between active reports. Use the [0.6.2 pit measurements](analysis/V4_PIT.md) and [battery calculator](analysis/v4_pit.html) as an approximate full-cycle budget. See the [V4 interrupt-driven profile](analysis/V4_SLEEP.md) for 0.6.0, including the green LED modification. The [earlier profile](analysis/V4_PPK.md) and [comparison](analysis/v4_power_budget.html) describe 0.5.2.
+
+## V3 battery life
+
+With a 3 Ah LiPo, one hour per day at full rate and 23 hours idle, the V3 ESP-IDF test projects **80–101 days** assuming 80–100% usable capacity, reliable base replies and Wi-Fi off. Continuous learning can reduce that to 15–19 days. See the [MMC5983MA battery-life report](analysis/MMC5983MA_POWER.md) for the measurements, usage scenarios and ways to extend runtime.
 
 ## Getting started
 
@@ -35,7 +105,7 @@ H2ODometer is a battery-powered LoRa reader for mechanical water meters, similar
 
 ## Versioning
 
-Both firmwares share the version in `esphome/version.yaml`, starting at 0.1.1. Bump the patch (0.0.1) for small tweaks and the minor (0.1.0) for larger features, in the same commit as the change. Commit before building: the build scripts stamp the firmware with the short git commit, marked `-dirty` if `esphome/` had uncommitted changes.
+The ESP-IDF V3 and V4 versions are selected independently in `sensor-idf/CMakeLists.txt`. The two ESPHome targets share the version in `esphome/version.yaml`, starting at 0.1.1. Bump the patch (0.0.1) for small tweaks and the minor (0.1.0) for larger features, in the same commit as the change. Commit before building: the build scripts stamp the firmware with the short git commit, marked `-dirty` if `esphome/` had uncommitted changes.
 
 The version and commit appear in the boot log, at the top of the sensor's diagnostic screen, and on the base page as **Base Firmware Version** and **Sensor Firmware Version**. The sensor sends its version with every report.
 

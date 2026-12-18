@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>H2ODometer · Power at 3.8 V</title>
+<style>
+body{margin:0 auto;max-width:800px;font:14px/1.5 var(--font-sans,system-ui);color:var(--foreground,#183644);font-variant-numeric:tabular-nums}
+h2{font-size:16px;margin:16px 0 5px}p{margin:5px 0 10px}label{font-weight:600}
+input,select{accent-color:#008577;font:inherit;margin:4px 0}
+input{width:100%;display:block}select{max-width:100%;color:inherit;background:var(--card,white);border:1px solid var(--border,#bacbd0);border-radius:5px;padding:4px}
+.row{display:grid;grid-template-columns:110px 1fr 68px;align-items:center;margin:9px 0;gap:8px}
+.track{background:var(--secondary,#e7eef0);border-radius:4px;overflow:hidden}
+.fill{height:15px;background:#82929f}.row:first-child .fill{background:#008577}.row:nth-child(2) .fill{background:#5887c4}
+b{text-align:right}small{font-size:12px;opacity:.8}canvas{width:100%;height:184px;display:block}
+.line{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+output{font-weight:600}#probe{min-height:21px}
+</style>
+<main>
+<div class="line"><label for="hours">Full-rate time per day</label><output id="duration"></output></div>
+<input id="hours" type="range" min="0" max="24" step=".25" value="1">
+<div class="line"><label for="cell">3 Ah LiPo</label><select id="cell"><option value="2400">80% usable capacity</option><option value="3000">100% usable capacity</option></select></div>
+<div id="bars" aria-live="polite"></div>
+<p id="cost"></p>
+<small>Includes radio check-ins. Assumes reliable replies and no development sessions. Count stillness delays in full-rate time. The earlier V4 also had its green LED connected.</small>
+<div class="line"><h2>V4 0.6.0 · PPK2 at 3.8 V</h2>
+<select id="trace" aria-label="Measurement window">
+<option value="report">Standby report</option>
+<option value="sampling">100 Hz acquisition</option>
+<option value="standby">20 Hz standby</option>
+<option value="development">Wi-Fi and OLED</option>
+<option value="trigger">Threshold test</option>
+</select></div>
+<canvas aria-label="Battery current in milliamps over time"></canvas>
+<div id="probe"></div>
+<small id="caption"></small>
+</main>
+<script>
+const data=/*MEASUREMENTS*/;
+const el=id=>document.getElementById(id);
+const models=[['V4 · 0.6.0',data.idle,data.active],['V3 · MMC',1.008,6.637],['V4 · 0.5.2',.6487,50.668]];
+function estimate(){
+ const h=+el('hours').value,cell=+el('cell').value;
+ el('duration').textContent=Math.floor(h)+' h '+(h%1)*60+' min';
+ const daily=models.map(([name,i,a])=>i*(24-h)+a*h);
+ const days=daily.map(v=>cell/v);
+ el('bars').innerHTML=models.map(([name],i)=>'<div class="row">'+name+'<div class="track"><div class="fill" style="width:'+100*days[i]/Math.max(...days)+'%"></div></div><b>'+days[i].toFixed(days[i]<10?1:0)+' days</b></div>').join('');
+ el('cost').textContent='V4 uses '+daily[0].toFixed(1)+' mAh/day at this duty cycle, averaging '+(daily[0]/24).toFixed(3)+' mA.';
+}
+const canvas=document.querySelector('canvas');
+function draw(event){
+ const key=el('trace').value, values=data.traces[key];
+ const w=canvas.clientWidth,h=184,r=devicePixelRatio||1;
+ canvas.width=w*r;canvas.height=h*r;
+ const c=canvas.getContext('2d');c.scale(r,r);
+ const peak=Math.max(...values),top=peak>100?Math.ceil(peak/100)*100:Math.ceil(peak);
+ const x=i=>40+(w-70)*i/(values.length-1),y=v=>154-135*v/top;
+ c.font='12px system-ui'; c.fillStyle=getComputedStyle(document.body).color;
+ c.textAlign='right';c.fillText('mA',31,11);
+ for(let i=0;i<=4;i++){
+  let v=top*i/4;
+  c.fillText(v.toString(),32,y(v)+4);
+  c.globalAlpha=.15;c.fillRect(40,y(v),w-70,1);c.globalAlpha=1;
+ }
+ c.textAlign='center';
+ for(let i=0;i<=4;i++)c.fillText(i*values.length/4+(i===4?' ms':''),x(i*(values.length-1)/4),176);
+ c.beginPath();values.forEach((v,i)=>c.lineTo(x(i),y(v)));c.lineWidth=1.5;c.strokeStyle='#009789';c.stroke();
+ let i=event?Math.round((event.clientX-canvas.getBoundingClientRect().left-40)*(values.length-1)/(w-70)):-1;
+ if(i>=0&&i<values.length){
+  c.fillRect(x(i),19,1,135);
+  el('probe').textContent=i+' ms · '+values[i].toFixed(3)+' mA';
+ }else el('probe').textContent='Peak '+peak.toFixed(2)+' mA · Select a point to inspect its 1 ms mean.';
+ el('caption').textContent=({development:'Development mode with Wi-Fi, OLED and a LoRa transmission.',report:'One normal wake including startup, LoRa transmit, reply and shutdown.',sampling:'Main CPU asleep. The ULP reads XYZ and tracks turns at about 100 Hz.',standby:'Main CPU and ULP asleep. The LIS2MDL checks a fixed reference every 50 ms.',trigger:'The bench image shifted the X reference after a scheduled report. The next burst is the interrupt wake. No water flowed through this test fixture.'})[key];
+}
+el('hours').oninput=el('cell').onchange=estimate;
+el('trace').onchange=window.onresize=canvas.onpointerleave=()=>draw();
+canvas.onpointermove=canvas.onpointerdown=draw;
+estimate();draw();
+</script></html>

@@ -1,3 +1,14 @@
+if(H2O_LIS2MDL)
+    idf_component_register(SRCS "lis2mdl.cpp" "ssd1306.c" "wifi_dev.cpp" "ota_http.cpp" "sx1262.c"
+        REQUIRES ulp driver esp_driver_tsens esp_timer esp_wifi esp_netif esp_event esp_http_server app_update nvs_flash mbedtls)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE H2O_HOSTNAME="water-sensor-v4")
+    if(H2O_POWER_TEST)
+        target_compile_definitions(${COMPONENT_LIB} PRIVATE H2O_POWER_TEST=1)
+    endif()
+    ulp_embed_binary(ulp_lis_main "lis_ulp.c" "lis2mdl.cpp")
+    return()
+endif()
+
 # The portable shared headers (compact protocol, meter/calibration core, ULP
 # CPU-side driver) live in ../../esphome and are reused verbatim here, so the
 # ESP-IDF sensor and the ESPHome base stay byte-for-byte compatible. A dedicated
@@ -12,7 +23,7 @@ idf_component_register(
     # esp_wifi/esp_netif/esp_event: development-mode Wi-Fi (STA + SoftAP).
     # esp_http_server + app_update: the dev web page and native OTA upload.
     # mbedtls: base64 for the OTA endpoint's HTTP Basic auth.
-    REQUIRES driver esp_timer nvs_flash ulp esp_hw_support
+    REQUIRES driver esp_driver_tsens esp_timer nvs_flash ulp esp_hw_support
              esp_wifi esp_netif esp_event esp_http_server app_update mbedtls
 )
 target_include_directories(${COMPONENT_LIB} PRIVATE
@@ -34,3 +45,7 @@ set(ulp_app_name ulp_main)
 set(ulp_sources "${CMAKE_CURRENT_LIST_DIR}/../../esphome/ulp/meter_counter.c")
 set(ulp_exp_dep_srcs "main.cpp")
 ulp_embed_binary(${ulp_app_name} "${ulp_sources}" "${ulp_exp_dep_srcs}")
+
+if(H2O_POWER_TEST)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE H2O_POWER_TEST=1)
+endif()

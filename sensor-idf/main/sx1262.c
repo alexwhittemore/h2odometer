@@ -130,9 +130,9 @@ bool sx1262_begin(const sx1262_config_t *cfg) {
 
   // Reset pulse.
   gpio_set_level(s_cfg.rst, 0);
-  vTaskDelay(pdMS_TO_TICKS(2));
+  esp_rom_delay_us(2000);  // 2 ms rounds to zero ticks at 100 Hz
   gpio_set_level(s_cfg.rst, 1);
-  vTaskDelay(pdMS_TO_TICKS(5));
+  esp_rom_delay_us(5000);
   if (!busy_wait(100)) return false;
 
   set_standby_rc();
@@ -146,7 +146,7 @@ bool sx1262_begin(const sx1262_config_t *cfg) {
 
   uint8_t cal = 0x7F;  // calibrate all blocks after TCXO enable
   cmd(OP_CALIBRATE, &cal, 1);
-  vTaskDelay(pdMS_TO_TICKS(5));
+  esp_rom_delay_us(5000);
   if (!busy_wait(100)) return false;
 
   uint8_t pt = 0x01;  // LoRa

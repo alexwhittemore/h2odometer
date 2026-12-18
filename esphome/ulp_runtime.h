@@ -89,6 +89,11 @@ static constexpr uint32_t ULP_METER_SIGNATURE = 0x6729ad8aU;
 
 inline volatile UlpCounterState &ulp_meter_state() { return *(volatile UlpCounterState *)&ulp_counter; }
 
+inline float mmc_temperature_c() {
+  const uint32_t raw = ulp_meter_state().temperature;
+  return raw <= 255 ? -75.0f + raw * (200.0f / 255.0f) : NAN;
+}
+
 static constexpr uint64_t REPORT_PERIOD_US = 10000000ULL;
 // Adaptive reporting: when no water is flowing, report (and check for dev-mode /
 // meter-reading commands in the reply) only this often instead of every

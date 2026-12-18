@@ -44,12 +44,14 @@ enum {
   H2O_EXT_DIAG = 1,  // cycles, sample rate, ULP counters, calibration samples
   H2O_EXT_FW = 2,    // firmware version + commit
   H2O_EXT_CAL = 3,   // calibration ft^3 per cycle
+  H2O_EXT_TEMP = 5,  // signed tenths of a degree Celsius
   H2O_EXT_DEV = 4,   // development-mode IP + timed-out request id
 };
 enum {
   H2O_X_DIAG = 1u << 0,
   H2O_X_FW = 1u << 1,
   H2O_X_CAL = 1u << 2,
+  H2O_X_TEMP = 1u << 4,
   H2O_X_DEV = 1u << 3,
 };
 
@@ -95,6 +97,8 @@ typedef struct {
   // EXT_CAL
   float cf_per_cycle;       // calibration ft^3 per cycle (vf)
 
+  int16_t temperature_x10, die_x10;  // valid only with H2O_X_TEMP
+
   // EXT_DEV
   uint32_t ip;              // IPv4 as ih<<16 | il; 0 = none
   uint16_t dev_timeout_id;  // development request id that timed out (dt); 0 = none
@@ -109,7 +113,9 @@ typedef struct {
   uint8_t flags;            // bit 0 = calibration capture requested
 } H2oReply;
 
-enum { H2O_REPLY_CALIBRATE = 1u << 0 };
+// V3 0.5.3+ uses the existing numbered reading/ack fields for these
+// one-shot commands. The legacy capture switch remains independent.
+enum { H2O_REPLY_CALIBRATE = 1u << 0, H2O_REPLY_RELEARN = 2, H2O_REPLY_ALIGN = 4 };
 
 // ---------------------------------------------------------------------------
 // Little-endian put/get helpers (advance the cursor)
@@ -183,6 +189,12 @@ static inline int h2o_pack_report(const H2oReport *r, uint32_t ext_mask, uint8_t
     h2o__pu8(&p, H2O_EXT_DEV); h2o__pu8(&p, 6);
     h2o__pu32(&p, r->ip); h2o__pu16(&p, r->dev_timeout_id);
   }
+  if (ext_mask & H2O_X_TEMP) {
+    if ((int)(p - out) + 6 + 2 > cap) return 0;
+    h2o__pu8(&p, H2O_EXT_TEMP); h2o__pu8(&p, 4);
+    h2o__pu16(&p, (uint16_t)r->temperature_x10);
+    h2o__pu16(&p, (uint16_t)r->die_x10);
+  }
   // CRC over the whole frame so far.
   if ((int)(p - out) + 2 > cap) return 0;
   uint16_t crc = h2o_crc16(out, (int)(p - out));
@@ -228,6 +240,10 @@ static inline int h2o_unpack_report(const uint8_t *buf, int len, H2oReport *out)
     } else if (tag == H2O_EXT_DEV && elen >= 6) {
       out->ip = h2o__gu32(&q); out->dev_timeout_id = h2o__gu16(&q);
       out->ext_present |= H2O_X_DEV;
+    } else if (tag == H2O_EXT_TEMP && elen == 4) {
+      out->temperature_x10 = (int16_t)h2o__gu16(&q);
+      out->die_x10 = (int16_t)h2o__gu16(&q);
+      out->ext_present |= H2O_X_TEMP;
     }
     p += elen;  // skip unknown/oversized by declared length
   }

@@ -48,7 +48,9 @@ class MeterAlgorithm {
       float x=(trace[j][a]-ca)/ra, y=(trace[j][b]-cb)/rb;
       sumaa+=x*x; sumbb+=y*y; sumab+=x*y;
       float ang=atan2f(y,x); int bin=(int)((ang+3.14159265f)*(12.0f/6.28318531f));
-      if(bin<0) bin=0; if(bin>11) bin=11; bins |= 1u<<bin;
+      if (bin < 0) bin = 0;
+      if (bin > 11) bin = 11;
+      bins |= 1u << bin;
     }
     unsigned covered=0; for(int i=0;i<12;i++) if (bins&(1u<<i)) covered++;
     // Closely correlated axes do not define a usable two-dimensional loop.
